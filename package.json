@@ -1,7 +1,7 @@
 {
   "name": "folio-local-workbench",
   "productName": "Folio",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Desktop reading workspace for your own ChatGPT plan and local Ollama.",
   "private": true,
   "type": "module",
