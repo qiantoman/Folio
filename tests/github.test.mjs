@@ -125,3 +125,23 @@ test('A very large tree retains project metadata, README and entry points ahead 
   assert.equal(result.defaultPath,'src/actual-handler.ts');
   assert.equal(touches.length,15);
 });
+
+test('The API stops at the last successful response and does not retry or consume quota for README',async()=>{
+  const {client,touches,paths}=fixture({'README.md':'intro','main.py':'ok','other.py':'later'},{
+    serve:()=>new Response('ok',{headers:{'x-ratelimit-remaining':'0','x-ratelimit-reset':Math.floor(Date.now()/1000)+120}})
+  });
+  const data=await client.repository(repo);
+  assert.deepEqual(paths,['main.py']);
+  assert.match(data.warnings.join(' '),/本地时间/);
+  assert.equal(data.documents[0].content,'ok');
+  await assert.rejects(client.file(repo,'other.py',undefined,revision),e=>e.limited);
+  assert.equal((await client.file(repo,'main.py',undefined,revision)).content,'ok');
+  await assert.rejects(client.repository(repo),e=>e.limited);
+  assert.equal(touches.length,2);
+});
+
+test('An access denial on a file is not reported as quota exhaustion and does not cause more requests',async()=>{
+  const {client,paths}=fixture({'main.py':'ok',...distractions},{serve:()=>new Response('Forbidden',{status:403})});
+  await assert.rejects(client.repository(repo),e=>e.denied&&/HTTP 403/.test(e.message));
+  assert.equal(paths.length,1);
+});

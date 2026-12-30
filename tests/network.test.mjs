@@ -98,6 +98,57 @@ test('Request config preserves escaped form/JSON, blocks control characters and 
   assert.throws(()=>curlConfig(url,{headers:{Cookie:'private'}}));
 });
 
+const zip='https://codeload.github.com/Owner-2/Repo_1.0/zip/';
+test('Public archive requests only target HEAD or a lowercase commit, with no redirects or credentials',async()=>{
+  const requests=[];
+  const record=async(url,options)=>requests.push({url:String(url),options});
+  const transports=[{platform:'linux',other:record},{desktop:record},
+    {platform:'darwin',read:async()=>manual,send:record}];
+  for(const ref of ['HEAD','a09f'.repeat(10)]){
+    const url=zip+ref;
+    const headers={Accept:'application/zip','User-Agent':'Folio-Desktop'};
+    const config=curlConfig(new URL(url),{headers});
+    assert.ok(config.includes('url = "'+url+'"'));
+    assert.doesNotMatch(config,/data-raw|cookie|authorization/i);
+    for(const transport of transports){
+      await createNetwork(transport).http(url,{headers,credentials:'include',redirect:'follow'});
+      const last=requests.at(-1);
+      assert.equal(last.url,url);
+      assert.equal(last.options.credentials,'omit');
+      assert.equal(last.options.redirect,'error');
+      assert.equal(new Headers(last.options.headers).get('accept'),'application/zip');
+    }
+  }
+  assert.equal(requests.length,6);
+});
+test('Malformed archive URLs, other methods and sensitive headers never reach a transport',async()=>{
+  let calls=0;
+  const net=createNetwork({platform:'linux',other:()=>calls++});
+  const url=zip+'HEAD';
+  for(const invalid of [
+    ...['head','main','HEAD/','HEAD?a=b','HEAD?','HEAD#fragment','HEAD#','HEAD%00','refs/heads/main',
+      'a'.repeat(39),'a'.repeat(41),'A'.repeat(40),'g'.repeat(40)].map(ref=>zip+ref),
+    url.replace('https:','http:'),url.replace('github.com','github.com.other.invalid'),
+    url.replace('github.com','github.com:4433'),url.replace('codeload','user:secret@codeload'),
+    url.replace('/zip/','/tar.gz/'),url.replace('/zip/','/ZIP/'),
+    ...['','_bad','foo--bar','-bad','bad-','a'.repeat(40)].map(owner=>url.replace('Owner-2',owner)),
+    ...['','.','..','x/y','bad%2Fname','x'.repeat(101)].map(repo=>url.replace('Repo_1.0',repo))
+  ]){
+    await assert.rejects(net.http(invalid));
+    assert.throws(()=>curlConfig(new URL(invalid),{}));
+  }
+  await assert.rejects(net.http(zip+'../zip/HEAD'));
+  for(const opts of [
+    {method:'POST'},{method:'HEAD'},{method:'PUT'},{body:'unexpected'},
+    ...['Cookie','Authorization','proxy-authorization','Host','x-api-key'].map(k=>({headers:{[k]:'private'}})),
+    {headers:new Headers([['aUthORIzation','private']])}
+  ]){
+    await assert.rejects(net.http(url,opts));
+    assert.throws(()=>curlConfig(new URL(url),opts));
+  }
+  assert.equal(calls,0);
+});
+
 // Only ever connect to the ephemeral HTTP server below. Substitute the test
 // origin at the subprocess boundary. No external service or user data is needed.
 test('System transfer streams data before completion, keeps secrets off arguments and stops on redirects',
@@ -108,7 +159,12 @@ test('System transfer streams data before completion, keeps secrets off argument
     const chunks=[];for await(const c of req)chunks.push(c);
     records.push({body:Buffer.concat(chunks).toString(),auth:req.headers.authorization});
     if(req.url==='/redirect'){res.writeHead(302,{Location:'/must-not-follow'});res.end();return;}
-    if(req.url==='/forbidden'){res.writeHead(403,{'Content-Type':'application/json','x-request-id':'test-id'});res.end('{"error":"forbidden"}');return;}
+    if(req.url==='/forbidden'){
+      const body='{"error":"forbidden"}';
+      res.writeHead(403,{'Content-Type':'application/json','x-request-id':'test-id','Content-Length':Buffer.byteLength(body),
+        'Retry-After':'61','X-RateLimit-Reset':'1800000000','x-ratelimit-remaining':'0','Set-Cookie':'private','X-Extra':'ignore'});
+      res.end(body);return;
+    }
     res.writeHead(200,{'Content-Type':'text/event-stream'});
     res.write('data: first\n\n');finish=()=>res.end('data: last\n\n');
   });
@@ -133,6 +189,12 @@ test('System transfer streams data before completion, keeps secrets off argument
   assert((await stream.read()).done);
   const denied=await call('forbidden',{method:'POST',body:new URLSearchParams({q:'test + /'})});
   assert.equal(denied.status,403);assert.equal(denied.headers.get('x-request-id'),'test-id');
+  assert.equal(denied.headers.get('retry-after'),'61');
+  assert.equal(denied.headers.get('x-ratelimit-reset'),'1800000000');
+  assert.equal(denied.headers.get('x-ratelimit-remaining'),'0');
+  assert.equal(denied.headers.get('content-length'),String(Buffer.byteLength('{"error":"forbidden"}')));
+  assert.equal(denied.headers.get('set-cookie'),null);
+  assert.equal(denied.headers.get('x-extra'),null);
   assert.deepEqual(await denied.json(),{error:'forbidden'});assert.equal(records[1].body,'q=test+%2B+%2F');
   await assert.rejects(call('redirect'),/重定向/);assert.equal(records.length,3);
   const stop=new AbortController();

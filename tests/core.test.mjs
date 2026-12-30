@@ -45,7 +45,7 @@ test('GitHub import automatically includes safe implementation files and support
 test('HTTP errors and missing README are handled',async()=>{
   const missing=githubClient(async u=>u.endsWith('/readme')?new Response('',{status:404}):json({tree:[]}));
   assert.equal((await missing.repository('github.com/x/y',signal)).readme,'');
-  await assert.rejects(githubClient(async()=>new Response('',{status:403})).repository('github.com/x/y',signal),/限制/);
+  await assert.rejects(githubClient(async()=>new Response('',{status:403})).repository('github.com/x/y',signal),/拒绝访问.*403/);
 });
 test('Local file protection, history cap and deletion',t=>{
   const dir=temp(t),store=dataStore(dir),unlock=store.acquire();
