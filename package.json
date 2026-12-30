@@ -1,0 +1,17 @@
+{
+  "name": "folio-local-workbench",
+  "productName": "Folio",
+  "version": "0.3.0",
+  "description": "Desktop reading workspace for your own ChatGPT plan and local Ollama.",
+  "private": true,
+  "type": "module",
+  "main": "desktop.mjs",
+  "license": "UNLICENSED",
+  "engines": {"node": ">=22.13"},
+  "scripts": {
+    "start": "node start.mjs",
+    "desktop": "electron .",
+    "build:mac": "node build/mac.mjs",
+    "test": "node --test tests/*.test.mjs"
+  }
+}

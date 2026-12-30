@@ -1,0 +1,12 @@
+node_modules/
+.folio-workbench/
+accounts.json
+history.json
+preferences.json
+.env
+.DS_Store
+dist/
+*.log
+*.zip
+*.app
+*.dmg

@@ -1,0 +1,851 @@
+'use strict';
+// Vanilla renderer. No access to Node, shell, credentials, or raw filesystem paths.
+const $=q=>document.querySelector(q);
+const root=$('#content'),dialog=$('#dialog');
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=n=>n.toLocaleString('en-US');
+const icon=(name,cls='')=>'<svg aria-hidden="true" class="ic '+cls+'" viewBox="0 0 24 24">'+(shapes[name]||'')+'</svg>';
+shapes.Git='<circle cx="6" cy="5" r="3"/><circle cx="6" cy="19" r="3"/><circle cx="18" cy="6" r="3"/><path d="M6 8v8m12-7c0 7-12 2-12 7"/>';
+document.querySelectorAll('i[data-icon]').forEach(i=>i.outerHTML=icon(i.dataset.icon));
+const actions=[
+  ['explain','BookOpen','讲解','拆解概念，结合实例'],
+  ['summary','ListCollapse','总结','提炼重点与结论'],
+  ['translate','Languages','翻译','翻译全文，保留结构']
+];
+const modes=[['file','FileText','文件'],['photo','Image','照片'],['github','Git','GitHub'],['text','Type','文本']];
+const languages=['简体中文','English','繁體中文','日本語','Español','Français','Deutsch','한국어'];
+const limit=60000;
+const keyFor=id=>actions.find(a=>a[0]===id) || actions[0];
+const badge=id=>'<span class="badge '+id+'">'+icon(keyFor(id)[1])+'</span>';
+const btn=(act,i,title)=>`<button class="iconbtn" title="${esc(title)}" aria-label="${esc(title)}" data-act="${act}">${icon(i)}</button>`;
+const op=(id,label,active)=>`<option value="${esc(id)}" ${id===active?'selected':''}>${esc(label)}</option>`;
+const tabs=(items,selected,action,disabled=false)=>`<div class="switcher">${items.map(([id,symbol,title])=>
+  `<button data-act="${action}" data-id="${id}" aria-pressed="${selected===id}" class="tab ${selected===id?'active':''}" ${disabled?'disabled':''}>${icon(symbol)}${title}</button>`).join('')}</div>`;
+const spin=()=>icon('LoaderCircle','spinner');
+const sourceIcon=kind=>kind==='photo'?'Image':kind==='github'?'Git':kind==='text'?'Type':'FileText';
+const langPicker=(disabled=false)=>`<label class="target"><span>输出语言</span><span class="selectwrap"><select id="language" aria-label="输出语言" ${disabled?'disabled':''}>${languages.map(l=>op(l,l,prefs.language)).join('')}</select>${icon('ChevronDown')}</span></label>`;
+const example={
+  kind:'file',title:'Binary Search.md',sample:true,
+  source:'Binary Search\n\nBinary search looks for a target in a sorted array. It checks the middle element and discards half of the remaining search space after each comparison.\n\nFor example, consider the numbers [2, 4, 7, 10, 13, 18, 21]. To find 13, start with 10. Since 13 is greater, only [13, 18, 21] remains. Compare with 18 and then with 13. The target is found in three comparisons.\n\nThe time complexity is O(log n). An iterative implementation uses O(1) extra space.'
+};
+const examples={
+  explain:'## 二分查找为什么这么快？\n想象你在一本按页码排列的书里找第 73 页。你会先翻到中间，看页码偏大还是偏小。二分查找也利用了这个规律。\n\n### 用原文的数字试一次\n我们要在 `[2, 4, 7, 10, 13, 18, 21]` 里找 **13**。\n\n1. 中间是 **10**。13 比它大，排除 10 和左边所有数字。\n2. 剩下 `[13, 18, 21]`。中间是 **18**，排除 18 和 21。\n3. 只剩 **13**，找到了。\n\n### 为什么要求有序？\n只有数字已经排好序，你才能通过一次比较确定哪一半可以排除。每次候选数量大约减半，所以时间复杂度是 **O(log n)**。',
+  summary:'## 核心结论\n二分查找利用数组的有序性，每次比较排除约一半候选元素。\n\n- **前提**　数组已排序。\n- **示例**　在 7 个数中查找 13，依次比较 10、18 和 13。\n- **效率**　时间复杂度为 O(log n)，迭代实现的额外空间为 O(1)。',
+  translate:'## 二分查找\n二分查找在有序数组中寻找目标值。它检查中间元素，每次比较后都会排除剩余搜索范围中的一半。\n\n例如，给定数字 `[2, 4, 7, 10, 13, 18, 21]`。要查找 13，先从 10 开始。由于 13 大于 10，只剩下 `[13, 18, 21]`。接着与 18 比较，再与 13 比较。经过三次比较就能找到目标值。\n\n时间复杂度为 O(log n)。迭代实现使用 O(1) 的额外空间。'
+};
+
+const preview=location.protocol==='file:'||document.documentElement.hasAttribute('data-preview');
+let session='';
+if(!preview){
+  session=location.hash.slice(1)||sessionStorage.getItem('folioSession')||'';
+  if(session)sessionStorage.setItem('folioSession',session);
+  history.replaceState(null,'',location.pathname);
+}
+const headers={'Content-Type':'application/json','X-Folio-Session':session};
+let prefs={language:languages[0],theme:'light',history:true,provider:'chatgpt',model:''};
+let auth={accounts:[]},recent=[],page='home',mode='file',typed='',address='',panel='',result=null;
+let selectedFile=null,selectedPhoto=null,previousPhoto=null,repo=null,busy='',hint='',toastTimer,importRev=0,controller=null,job='',catalog=[],refreshSeq=0;
+let pendingAction='',provider='',whichModel='',connectMessage='',loading=false,watcher=null;
+let network=null;
+const account=()=>auth.accounts.find(x=>x.id===auth.active);
+const useGPT=()=>prefs.model && prefs.provider==='chatgpt' && account()?.enabled;
+const current=()=>prefs.provider==='chatgpt'&&!useGPT()?'':prefs.model;
+const notice=()=>useGPT()?`<div class="chatgptUsage">正在使用 ChatGPT 套餐<button class="link" data-act="manage">管理用量 ${icon('ExternalLink')}</button></div>`:'';
+const toast=text=>{
+  const el=$('#toast');clearTimeout(toastTimer);el.textContent=text;el.classList.add('show');
+  toastTimer=setTimeout(()=>el.classList.remove('show'),3400);
+};
+async function api(name,data={},signal) {
+  if(preview)throw new Error('此处为离线预览。请启动 Folio 后使用模型和仓库功能。');
+  let r;
+  try{r=await fetch('/api/'+name,{method:'POST',headers,body:JSON.stringify(data),signal});}
+  catch{throw new Error('本机服务连接已断开，请重新启动 Folio。');}
+  const info=await r.json();
+  if(!r.ok)throw new Error(info.error || '当前窗口已失效，请返回启动时打开的窗口。');
+  return info;
+}
+async function preference(fields){
+  Object.assign(prefs,fields);
+  if(!preview)await api('preferences',fields);
+}
+function paintHeader(){
+  document.documentElement.dataset.theme=prefs.theme;
+  $('#theme').innerHTML=icon(prefs.theme==='dark'?'Sun':'Moon');
+  $('#theme').title=prefs.theme==='dark'?'使用浅色模式':'使用深色模式';
+  $('#theme').setAttribute('aria-label',$('#theme').title);
+  $('#histNav').classList.toggle('active',page==='history');
+  $('#homeNav').classList.toggle('active',page!=='history');
+  $('#model').innerHTML=`<span class="light ${current()?'on':''}"></span><span>${esc(current() || (preview?'离线预览':'连接模型'))}</span>${icon('ChevronDown')}`;
+}
+function pickSource(){
+  if(mode==='file')return selectedFile;
+  if(mode==='photo')return selectedPhoto;
+  if(mode==='github')return repo;
+  return typed.trim()?{kind:'text',title:typed.trim().split(/\r?\n/)[0].slice(0,36),source:typed}:null;
+}
+function showError(message){
+  if(panel==='models'){connectMessage=message;modelPanel();return;}
+  if(page==='home'){
+    hint=message;const node=$('#hint');if(node){node.textContent=message;node.hidden=!message;return;}
+  }
+  toast(message);
+}
+function photoButton(doc){
+  return `<button class="photoFrame" data-act="expand-photo" aria-label="放大查看照片">
+    <img src="${esc(doc.source)}" alt="${esc(doc.title)}">
+    <span>${icon('Maximize2')} 查看大图</span></button>`;
+}
+function previewPhoto(doc){
+  return `<div class="sourceArea">
+    <div class="previewtop">
+      <div class="row shrink">${icon('Image')}<div class="name cut" title="${esc(doc.title)}">${esc(doc.title)}</div>
+       ${doc.sample?'<span class="pill">示例截图</span>':''}</div>
+      <div class="right"><button class="textbtn" data-act="pick-photo">更换照片</button>${btn('remove','X','移除照片')}</div>
+    </div>
+    ${photoButton(doc)}
+    <div class="photoMeta">
+      <span>${doc.width} × ${doc.height} px</span>
+      ${doc.sample?'示例不消耗额度':preview?'仅在本机预览':prefs.history?
+        `<label><input type="checkbox" id="keepPhoto" ${doc.keepPhoto?'checked':''}>在本机历史中保留照片和回答</label>`:'本机历史已关闭'}
+    </div>
+  </div>`;
+}
+function previewSource(doc){
+  if(doc.kind==='photo')return previewPhoto(doc);
+  const gh=doc.kind==='github';
+  return `<div class="sourceArea">
+    <div class="previewtop">
+      <div class="row shrink">${icon(sourceIcon(doc.kind))}<div class="name cut" title="${esc(doc.title)}">${esc(doc.title)}</div>
+        ${doc.sample?'<span class="pill">示例</span>':''}</div>
+      <div class="right"><span class="muted" id="count">${fmt(doc.source.length)} 字</span>${btn('remove','X','移除资料')}</div>
+    </div>
+    <textarea aria-label="预览原文" class="sourceBody" id="original" spellcheck="false" ${doc.sample?'readonly':''}>${esc(doc.source)}</textarea>
+    ${gh?`<div class="row fileChoose">
+        <select id="whichFile" aria-label="选择仓库文件"><option value="">按需添加源码文件…</option>${doc.files.filter(f=>!doc.added.includes(f)).map(f=>op(f,f,'')).join('')}</select>
+        <button data-act="addFile" class="secondary">${icon('Plus')}添加到原文</button>
+        <p>已导入${doc.readme?' README 和':''}目录摘要${doc.added.length?'、'+doc.added.length+' 个文件':''}。只会发送上方原文，可直接编辑。${doc.partial?'文件列表已截取部分内容。':''}</p>
+    </div>`:''}
+  </div>`;
+}
+function inputArea(){
+  if(busy)return `<div class="bed">${spin()}<p class="desc">${esc(busy)}</p><button class="textbtn" data-act="cancel-import">取消</button></div>`;
+  if(mode==='text')return `<div class="typed bed">
+    <textarea id="typed" spellcheck="false" placeholder="在这里输入或粘贴一段文字…" aria-label="输入文本">${esc(typed)}</textarea>
+    <div class="sectionhead"><span class="muted" id="count">${fmt(typed.length)} / 60,000 字</span><button class="textbtn" data-act="clear-text">清空</button></div></div>`;
+  const doc=pickSource();
+  if(doc)return previewSource(doc);
+  if(mode==='photo')return `<button id="zone" class="bed" data-act="pick-photo">${$('#pictures').innerHTML}
+    <span class="dropMain">拖入照片，或<span class="link">点击选择照片</span></span>
+    <span class="dropSub">JPG、PNG、WebP · 支持 ⌘V 粘贴截图 · 单张不超过 20 MB</span></button>`;
+  if(mode==='github')return `<div class="bed"><div class="gform">
+    <span class="centerIcon">${icon('Git')}</span>
+    <div class="row"><input id="github" aria-label="GitHub 仓库地址" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false" value="${esc(address)}">
+    <button class="primary" data-act="importRepo">导入仓库 ${icon('ArrowRight')}</button></div>
+    <p>读取公开仓库的 README 和目录，按需加入源码。</p>
+  </div></div>`;
+  return `<button id="zone" class="bed" data-act="pick">${$('#folder').innerHTML}
+    <span class="dropMain">拖入文件，或<span class="link">点击选择文件</span></span>
+    <span class="dropSub">${preview?'离线预览可打开 TXT、DOCX 和代码文件':'支持 PDF、DOCX、Markdown、TXT 和代码文件'}</span></button>`;
+}
+function home(){
+  page='home';paintHeader();
+  const sample=pickSource()?.sample;
+  root.innerHTML=`<div class="shell">
+    <div class="intro"><h1>今天想读点什么？</h1>
+      <p>用你自己的 AI，讲解、总结或翻译手边的资料。</p>${$('#sail').innerHTML}
+    </div>
+    <section class="surface import" aria-label="导入资料">
+      <div class="sectionhead">${tabs(modes,mode,'mode',!!busy)}
+       <div class="importBtns">${sample?'<button class="textbtn" data-act="remove">退出示例</button>':
+       `<button class="textbtn" data-act="example" ${busy?'disabled':''}>${icon('CirclePlay')}试试示例</button>`}</div>
+      </div>
+      ${inputArea()}
+      <div id="hint" role="alert" class="hint" ${hint?'':'hidden'}>${esc(hint)}</div>
+    </section>
+    <div class="toolhead"><h2>快捷操作</h2>${sample?'<span class="muted">预制示例 · 简体中文</span>':langPicker()}</div>
+    <section class="tiles" aria-label="快捷操作">${actions.map(([id,i,title,sub])=>`
+      <button class="surface tile" data-act="execute" data-id="${id}" ${busy?'disabled':''}>${badge(id)}
+      <span><strong>${title}</strong><small>${sub}</small></span>${icon('ArrowUpRight')}</button>`).join('')}</section>
+    ${notice()}
+    <div class="safe">${icon('ShieldCheck')}${sample?'示例内容已预置，不会调用模型或消耗额度。':preview?'离线预览 · 请点「试试示例」体验完整界面。':mode==='photo'?'照片在本机预处理。使用讲解、总结或翻译时，需选择支持图片的模型。':'原文在本机解析，点击操作后才会发送给所选模型。'}</div>
+  </div>`;
+}
+function showHistory(){
+  page='history';paintHeader();
+  root.innerHTML=`<div class="shell"><div class="historyHead"><h1>历史记录</h1>
+    ${recent.length?`<button data-act="clear-all" class="textbtn">${icon('Trash2')}清空记录</button>`:''}</div>
+    <p class="desc">${prefs.history?'最近 30 条处理记录仅保存在这台电脑上。':'已暂停保存新记录。'}</p>
+    <div class="searchBar">${icon('Search')}<input type="search" id="search" aria-label="搜索记录" placeholder="搜索资料、操作或模型"></div>
+    <div id="list"></div></div>`;
+  filterHistory('');
+}
+function filterHistory(query){
+  const q=query.trim().toLowerCase();
+  const filtered=recent.filter(x=>[x.title,x.excerpt,keyFor(x.action)[2],x.model].join(' ').toLowerCase().includes(q));
+  $('#list').innerHTML=filtered.map(x=>{
+    const stamp=new Date(x.time).toLocaleString('zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+    return `<div class="surface historyItem"><button class="row" data-act="record" data-id="${esc(x.id)}">
+      ${badge(x.action)}<div class="stack"><strong class="cut">${esc(x.title)}</strong>
+      <small class="cut">${keyFor(x.action)[2]} · ${esc(x.language)} · ${esc(x.model)}</small></div>
+      <time>${esc(stamp)}</time></button>
+      <button class="iconbtn" data-act="delete" data-id="${esc(x.id)}" title="删除记录" aria-label="删除记录">${icon('Trash2')}</button></div>`;
+  }).join('')||`<div class="surface empty"><span class="badge">${icon(q?'SearchX':'History')}</span>
+    <h2>${q?'没有匹配的记录':'还没有处理记录'}</h2><p class="muted">${q?'换一个关键词试试。':'处理过的资料和结果可以在这里重新打开。'}</p>
+    <button data-act="home" class="secondary">回到工作台</button></div>`;
+}
+
+// All prose is escaped before insertion. No remote content, live HTML or links.
+function markdown(value){
+  const inline=text=>esc(text).replace(/`([^`\n]+)`/g,'<code>$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<strong>$1</strong>');
+  let html='',code=null;
+  for(const line of value.split(/\r?\n/)){
+    if(/^```/.test(line)){
+      if(code!==null){html+='<pre>'+esc(code.join('\n'))+'</pre>';code=null;}
+      else code=[];
+      continue;
+    }
+    if(code!==null){code.push(line);continue;}
+    const h=line.match(/^(#{1,6})\s+(.+)$/),li=line.match(/^\s*([*+-]|\d+[.)])\s+(.+)/);
+    if(h){const tag=h[1].length<3?'h2':'h3';html+='<'+tag+'>'+inline(h[2])+'</'+tag+'>';}
+    else if(li)html+='<div class="bullet"><span>'+(li[1].length===1?'•':li[1])+'</span><span>'+inline(li[2])+'</span></div>';
+    else if(line.startsWith('> '))html+='<blockquote>'+inline(line.slice(2))+'</blockquote>';
+    else if(line.trim())html+='<p>'+inline(line)+'</p>';
+  }
+  if(code!==null)html+='<pre>'+esc(code.join('\n'))+'</pre>';
+  return html;
+}
+function viewResult(){
+  page='reader';paintHeader();
+  const r=result,desc=keyFor(r.action)[2],running=!!controller;
+  const photo=r.kind==='photo';
+  const content=r.turns.map(t=>(t.question?'<p class="bubble">'+esc(t.question)+'</p>':'')+markdown(t.answer)).join('');
+  root.innerHTML=`<div class="reader">
+    <div class="sectionhead">
+      <button class="textbtn" data-act="back" ${running?'disabled':''}>${icon('ArrowLeft')}${r.fromHistory?'返回历史记录':'返回工作台'}</button>
+      <div class="taskgroup">${tabs(actions,r.action,'other',running)}
+       ${r.sample?'<span class="pill">预制示例</span>':langPicker(running)}</div>
+    </div>
+    <div class="panes"><section class="surface pane">
+      <div class="subhead"><div class="row shrink">${icon(sourceIcon(r.kind))}<h2 class="cut" title="${esc(r.title)}">${esc(r.title)}</h2></div>${photo?btn('expand-photo','Maximize2','放大照片'):btn('copy-source','Copy','复制原文')}</div>
+      ${photo?`${photoButton(r)}
+        <div class="row between panefooter"><span class="muted">${r.sample?'示例截图':r.id?'已保存在本机历史':'当前照片'}</span>
+        <button class="textbtn" data-act="pick-photo" ${running?'disabled':''}>${icon('Image')}更换照片</button></div>`:
+        `<div class="sourceBody" tabindex="0">${esc(r.source)}</div>
+        <div class="row between panefooter"><span class="muted">原文 · ${fmt(r.source.length)} 字</span>
+        <button data-act="edit" class="textbtn" ${running?'disabled':''}>${icon('PenLine')}作为文本编辑</button></div>`}
+    </section>
+    <section class="surface pane">
+      <div class="subhead"><div class="row shrink">${badge(r.action)}<h2>${desc}</h2>
+         <span class="tiny cut" title="${esc(r.model)}">${esc(r.language)} · ${esc(r.model)}</span></div>
+         <div class="right">${r.turns.length?btn('copy','Copy','复制结果')+btn('download','Download','导出 Markdown'):''}
+         ${!running&&!r.sample?btn('retry','RotateCw','重新生成'):''}</div>
+      </div>
+      ${r.sample?'<div class="note">这是预制示例，未调用 AI。切换上方按钮可查看其他效果。</div>':''}
+      <div class="result" id="answer" tabindex="0" aria-live="polite">${content}
+       ${r.pending?'<p class="bubble">'+esc(r.pending)+'</p>':''}
+       ${running?`<div class="tiny" id="generation">${spin()}模型正在准备回答…</div><div id="stream" class="stream"></div>`:''}
+       ${!running&&r.partial?'<p>'+esc(r.partial)+'</p>':''}
+       ${r.error?`<div class="warning">${esc(r.error)}<div class="row">
+         ${r.error.includes('用量')?'<button class="primary" data-act="manage">管理用量</button>':''}
+         <button class="secondary" data-act="retry">${icon('RotateCw')}重试</button>
+         <button class="secondary" data-act="models">模型设置</button></div></div>`:''}
+      </div>
+      ${running?`<div class="row between panefooter"><span class="muted">正在生成，完成后可导出</span><button class="secondary" data-act="stop">${icon('Square')}停止生成</button></div>`:
+       r.sample?'<div class="row between panefooter"><span class="muted">示例不会写入历史记录</span><button data-act="own" class="primary">使用自己的资料</button></div>':
+       r.turns.length?`<div class="ask panefooter"><input id="ask" aria-label="追问" placeholder="针对这份资料继续追问…" maxlength="2400" value="${esc(r.pending||'')}"><button data-act="ask" aria-label="发送追问" class="primary">${icon('ArrowUp')}</button></div>`:
+       '<div class="panefooter row between"><span class="muted">原文已保留</span><button class="textbtn" data-act="home">回到工作台</button></div>'}
+    </section></div>
+    ${r.sample?'':notice()}
+  </div>`;
+  if(r.turns.length>1||r.pending)$('#answer').scrollTop=$('#answer').scrollHeight;
+}
+function asDocument(r){return {title:r.title,kind:r.kind,source:r.source,sample:r.sample,
+  keepPhoto:r.kind==='photo'&&!!(r.keepPhoto||r.id)};}
+async function execute(action,doc=pickSource(),question=''){
+  if(controller||busy)return;
+  if(!doc?.source?.trim()){
+    if(mode==='github'&&address.trim()){await importRepo();if(repo)return execute(action);return;}
+    if(mode==='photo'){$('#photo-picker').click();toast('选好照片后即可使用快捷操作。');}
+    else if(mode==='file'){$('#picker').click();toast('选好文件后即可使用快捷操作。');}
+    else {$(mode==='text'?'#typed':'#github')?.focus();showError(mode==='text'?'请先输入一段文字。':'请先粘贴一个 GitHub 仓库地址。');}
+    return;
+  }
+  if(doc.kind!=='photo'&&doc.source.length>limit){showError('当前资料有 '+fmt(doc.source.length)+' 字，请选取 60,000 字以内的原文。');return;}
+  if(doc.sample){
+    result={...asDocument(doc),action,model:'示例',language:languages[0],turns:[{question:'',answer:examples[action]}]};
+    viewResult();return;
+  }
+  if(!current()){
+    pendingAction={action,doc,question};openModels();return;
+  }
+  const changed=question&&result && (result.provider!==prefs.provider||result.model!==prefs.model||
+    (!!result.account && result.account!==auth.active && prefs.provider==='chatgpt'));
+  if(changed&&!window.confirm('这会把原文和已保存的对话发送至新选择的模型，继续吗？'))return;
+  if(!question){
+    result={...asDocument(doc),action,language:prefs.language,turns:[],fromHistory:page==='reader'&&!!result?.fromHistory};
+  }
+  const r=result;
+  const input={...asDocument(r),id:question?r.id:null,action,provider:prefs.provider,
+    language:r.language,model:prefs.model,account:auth.active,question,job:crypto.randomUUID()};
+  // A follow-up to a non-persisted result uses its in-memory context only.
+  if(question&&!r.id)input.transient=r.turns;
+  Object.assign(r,{pending:question,error:'',partial:'',provider:prefs.provider,model:prefs.model,account:auth.active});
+  controller=new AbortController();job=input.job;
+  viewResult();
+  let answer='',completed=false;
+  try{
+    const response=await fetch('/api/run',{method:'POST',headers,body:JSON.stringify(input),signal:controller.signal});
+    if(!response.ok)throw new Error((await response.json()).error||'无法开始。请重试。');
+    const reader=response.body.getReader(),decoder=new TextDecoder();
+    let buffer='';
+    while(true){
+      const {value,done}=await reader.read();
+      if(done)break;
+      buffer+=decoder.decode(value,{stream:true});
+      const lines=buffer.split('\n');buffer=lines.pop();
+      for(const line of lines){
+        if(!line)continue;
+        const ev=JSON.parse(line);
+        if(ev.error)throw new Error(ev.error);
+        if(ev.piece){
+          answer+=ev.piece;
+          const box=$('#answer'),follow=box.scrollHeight-box.scrollTop-box.clientHeight<70;
+          $('#generation').hidden=true;$('#stream').append(document.createTextNode(ev.piece));
+          if(follow)box.scrollTop=box.scrollHeight;
+        }
+        if(ev.done){
+          r.turns.push({question,answer});r.id=ev.id;r.pending='';completed=true;
+          if(ev.warning)toast(ev.warning);
+        }
+      }
+    }
+    if(!completed)throw new Error('连接中断，结果未保存。');
+  }catch(e){
+    if(!completed){
+      r.error=controller.signal.aborted?'已停止生成，本次结果未保存。':e.message==='Failed to fetch'?'本机服务已断开。':e.message;
+      r.partial=answer;
+      if(!controller.signal.aborted&&r.provider==='chatgpt'){
+        auth=await api('status').catch(()=>auth);
+        paintHeader();
+      }
+    }
+  }finally{
+    controller=null;job='';viewResult();
+  }
+}
+
+function modal(html){
+  dialog.innerHTML=html;
+  if(!dialog.open)dialog.showModal();
+}
+function dismiss(){
+  clearTimeout(watcher);refreshSeq++;panel='';dialog.close();pendingAction='';dialog.innerHTML='';
+}
+function openModels(){
+  if(controller){toast('请先停止当前生成。');return;}
+  panel='models';provider=prefs.provider;whichModel=prefs.model;catalog=[];connectMessage='';loading=false;
+  modelPanel();
+  if(preview)return;
+  if(auth.waiting)watchLogin();
+  else if(provider==='ollama'||(account()?.enabled&&!auth.issue))refreshModels();
+}
+function modelPanel(){
+  const p=account(),gpt=provider==='chatgpt',enabled=!gpt||p?.enabled;
+  const subtitle=pendingAction?'连接后可继续「'+keyFor(pendingAction.action)[2]+'」。':'';
+  const canRun=catalog.some(m=>m.id===whichModel);
+  const busyAuth=!!auth.waiting;
+  const issue=gpt&&!busyAuth&&!preview&&auth.issue;
+  const manual=gpt&&!busyAuth&&!preview&&pendingAction&&!pendingAction.question&&(!enabled||issue||connectMessage);
+  const photo=manual&&pendingAction.doc.kind==='photo';
+  const providerTabs=tabs([['chatgpt','Cloud','ChatGPT'],['ollama','Laptop','Ollama']],provider,'provider',busyAuth);
+  let content='';
+  if(preview)content='<p>这里是离线预览。请在电脑上启动 Folio 后连接自己的 ChatGPT 或本机 Ollama。预览不会访问你的账号。</p><button class="secondary full" data-act="example">打开预制示例</button>';
+  else if(busyAuth)content=`<div class="info">${spin()} 请在系统浏览器里完成授权。</div><button class="textbtn" data-act="cancelLogin">取消登录</button>`;
+  else{
+    if(gpt){
+      content+=`<p>${subtitle}用你自己的 ChatGPT 套餐处理资料。授权后，符合条件的请求会消耗套餐额度或已允许使用的点数。</p>`;
+      if(auth.accounts.length)content+=`<div class="choose"><select aria-label="选择账号" id="account">${auth.accounts.map(a=>op(a.id,a.label+(a.loggedIn?'':'（已退出）'),auth.active)).join('')}</select>${btn('addAccount','Plus','添加账号')}</div>`;
+      if(p?.loggedIn)content+=`<div class="row between"><button class="textbtn link" data-act="manage">管理用量 ${icon('ExternalLink')}</button><button data-act="logout" class="textbtn">退出账号</button></div>`;
+      if(!p?.enabled)content+=`<button data-act="login" data-oai-siwc-button class="primary full signin" ${network?.blocked?'disabled':''}>Continue with ChatGPT</button>
+        <p class="tiny">${p?.loggedIn?'已登录，请单独授权使用套餐额度。':'登录与用量授权分开确认。不会读取聊天历史或记忆。'}</p>`;
+      if(p?.enabled&&!p.welcomed)content+=`<div class="info">你正在使用 ChatGPT 套餐。可以随时在 ChatGPT 设置中管理用量。 <button class="link" data-act="welcome">知道了</button></div>`;
+    }else content+=`<p>${subtitle}使用本机 Ollama 中已下载的模型。请先打开 Ollama，确保本机服务正在运行。</p>`;
+    if(enabled)content+=`<label for="models">${gpt?'账号可用模型':'本机模型'}</label>
+      <div class="choose"><select id="models" ${loading||!catalog.length?'disabled':''}>
+      ${catalog.map(m=>op(m.id,m.name,whichModel)).join('')||op('',loading?'正在读取模型…':'暂无可用模型','')}</select>
+      <button class="iconbtn" data-act="refresh" title="刷新模型" aria-label="刷新模型" ${loading?'disabled':''}>${loading?spin():icon('RefreshCw')}</button></div>`;
+  }
+  modal(`<div class="sectionhead"><h2>连接模型</h2>${btn('close','X','关闭')}</div>
+    ${providerTabs}
+    ${network&&!busyAuth?`<div class="netrow">
+      <span class="${gpt&&network.blocked?'netwarn':''}" role="status">${gpt?'登录网络 · '+esc(network.label):'本机连接 · Ollama 不经过代理'}</span>
+      ${gpt?btn('check-network','RefreshCw','重新读取系统网络设置'):''}</div>`:''}
+    <div class="provider">${content}
+    ${issue?`<div class="authIssue" role="alert">${esc(issue.message)}
+      ${issue.diagnostic?`<code>${esc(issue.diagnostic)}</code>
+        <button class="textbtn link" data-act="copy-diagnostic">${icon('Copy')}复制诊断</button>`:''}</div>`:''}
+    ${connectMessage&&connectMessage!==issue?.message?`<div class="hint message">${esc(connectMessage)}</div>`:''}
+    ${manual?`<div class="handoff"><strong>在 ChatGPT 网页中继续</strong>
+      <p>${photo?'只复制指令。粘贴后请另行添加照片。':'复制后到网页粘贴，确认内容再发送。'}</p>
+      <div class="row between"><button class="textbtn link" data-act="copy-task">${icon('Copy')}${photo?'复制照片指令':'复制指令和原文'}</button>
+        <button class="textbtn link" data-act="open-chatgpt">打开 ChatGPT ${icon('ExternalLink')}</button></div></div>`:''}</div>
+    ${preview?'':`<div class="more row between"><label for="saveHistory">在本机保留最近 30 条记录</label><input id="saveHistory" type="checkbox" ${prefs.history?'checked':''}></div>`}
+    <div class="actions"><button data-act="close" class="secondary">关闭</button>
+    ${enabled&&!preview&&!busyAuth?`<button data-act="useModel" class="primary" ${canRun&&!loading?'':'disabled'}>${pendingAction?'使用并'+keyFor(pendingAction.action)[2]:'使用此模型'}</button>`:''}</div>`);
+}
+async function refreshModels(){
+  const seq=++refreshSeq;
+  loading=true;catalog=[];connectMessage='';modelPanel();
+  try{
+    const list=await api('models',{provider,account:auth.active});
+    if(seq!==refreshSeq)return;
+    if(provider==='chatgpt'&&auth.issue?.refresh)auth={...auth,issue:null,status:''};
+    catalog=list;
+    if(!catalog.find(m=>m.id===whichModel))whichModel=list[0]?.id||'';
+    if(!list.length)connectMessage=provider==='ollama'?'服务已连上，请先下载一个本地模型。':'账号没有可用模型，请检查套餐及授权。';
+  }catch(e){
+    if(seq!==refreshSeq)return;
+    const next=provider==='chatgpt'?await api('status').catch(()=>auth):auth;
+    if(seq===refreshSeq){auth=next;connectMessage=e.message;paintHeader();}
+  }
+  finally{if(seq===refreshSeq){loading=false;modelPanel();}}
+}
+function watchLogin(){
+  clearTimeout(watcher);
+  watcher=setTimeout(async()=>{
+    try{
+      const next=await api('status');
+      if(panel!=='models')return;
+      auth=next;
+      if(auth.waiting){watchLogin();return;}
+      paintHeader();
+      if(account()?.enabled&&!auth.issue){await refreshModels();}
+      else{connectMessage=auth.status;modelPanel();}
+    }catch(e){showError(e.message);}
+  },950);
+}
+function confirmDelete(id){
+  panel='delete';
+  modal(`<h2>${id?'删除这条记录？':'清空本机历史记录？'}</h2>
+    <p>${id?'这条记录的原文和回答将从历史记录中删除。':'这会永久删除已保存的原文和回答，导出的文件不受影响。'}</p>
+    <div class="actions"><button data-act="close" class="secondary">取消</button><button class="primary" data-act="confirmDelete" data-id="${esc(id)}">确认删除</button></div>`);
+}
+
+// Read only the text layer. Images, document macros, links and PDF actions never run.
+async function pdfText(file){
+  if(preview)throw new Error('离线预览支持纯文本，PDF 请在桌面工作台中打开。');
+  const lib=await import('./vendor/pdf/pdf.min.mjs');
+  const base=new URL('vendor/pdf/',location.href).href;
+  lib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs';
+  let task;
+  try {
+    task=lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),cMapUrl:base+'cmaps/',
+      cMapPacked:true,standardFontDataUrl:base+'standard_fonts/',isEvalSupported:false,enableXfa:false,
+      useSystemFonts:false,disableFontFace:true});
+    const pdf=await task.promise,lines=[];
+    let size=0,empty=0;
+    for(let i=1;i<=pdf.numPages;i++){
+      const page=await pdf.getPage(i);
+      const content=await page.getTextContent();
+      const text=content.items.filter(t=>typeof t.str==='string').map(t=>t.str+(t.hasEOL?'\n':' ')).join('').trim();
+      if(text)lines.push('〔第 '+i+' 页〕\n'+text);
+      else empty++;
+      page.cleanup();size+=text.length;
+      if(size>1500000)throw new Error('这个 PDF 太长，请拆分后导入。');
+    }
+    if(!lines.length)throw new Error('未找到 PDF 文字层，暂不支持纯扫描件。');
+    if(empty)toast('有 '+empty+' 页未提取到文字，未进行图片识别。');
+    return lines.join('\n\n');
+  }catch(e){
+    if(e.name==='PasswordException')throw new Error('请先解锁 PDF，再导入无密码的副本。');
+    if(/这个 PDF|文字层/.test(e.message))throw e;
+    throw new Error('PDF 无法解析。请使用可选中文字的 PDF 或粘贴原文。');
+  }finally{await task?.destroy().catch(()=>{});}
+}
+async function wordText(file){
+  // Extract only word/document.xml; do not expand arbitrary ZIP entries.
+  try{
+    const buf=await file.arrayBuffer(),v=new DataView(buf);
+    const u32=k=>v.getUint32(k,true),u16=k=>v.getUint16(k,true);
+    let end=buf.byteLength-22;
+    const lower=Math.max(0,end-65535);
+    while(end>=lower && u32(end)!==0x06054b50)end--;
+    if(end<lower)throw new Error();
+    let pos=u32(end+16);
+    for(let n=0;n<u16(end+10);n++){
+      if(u32(pos)!==0x02014b50)throw new Error();
+      const name=new TextDecoder().decode(new Uint8Array(buf,pos+46,u16(pos+28)));
+      if(name==='word/document.xml'){
+        const loc=u32(pos+42),size=u32(pos+20),method=u16(pos+10);
+        if(u32(loc)!==0x04034b50||u32(pos+24)>12000000||![0,8].includes(method))throw new Error();
+        const begin=loc+30+u16(loc+26)+u16(loc+28);
+        const bytes=new Blob([new Uint8Array(buf,begin,size)]);
+        let stream=bytes.stream();
+        if(method===8)stream=stream.pipeThrough(new DecompressionStream('deflate-raw'));
+        const reader=stream.getReader(),chunks=[];
+        let total=0;
+        while(true){
+          const {value,done}=await reader.read();
+          if(done)break;
+          total+=value.byteLength;
+          if(total>12000000){await reader.cancel();throw new Error();}
+          chunks.push(value);
+        }
+        const raw=await new Blob(chunks).text();
+        if(/<!DOCTYPE|<!ENTITY/i.test(raw))throw new Error();
+        const doc=new DOMParser().parseFromString(raw,'application/xml');
+        const paragraphs=Array.from(doc.getElementsByTagNameNS('*','p'));
+        const plain=paragraphs.map(p=>Array.from(p.getElementsByTagNameNS('*','t')).map(t=>t.textContent).join('')).join('\n\n').trim();
+        if(plain)return plain;
+        break;
+      }
+      pos+=46+u16(pos+28)+u16(pos+30)+u16(pos+32);
+    }
+  }catch{}
+  throw new Error('未读到 DOCX 正文，请确认文件没有密码，或直接粘贴文字。');
+}
+function cancelImport(){importRev++;busy='';hint='';}
+// Both the standalone preview and the local desktop client use this same
+// decoder. The original file, filename and EXIF fields are not sent to a model.
+async function preparePhoto(file){
+  if(file.size>20*1024*1024)throw new Error('照片超过 20 MB，请先缩小照片。');
+  const head=new Uint8Array(await file.slice(0,12).arrayBuffer());
+  const starts=(...a)=>a.every((b,i)=>head[i]===b);
+  const png=starts(137,80,78,71,13,10,26,10);
+  const jpeg=starts(255,216,255);
+  const webp=starts(82,73,70,70)&&String.fromCharCode(...head.slice(8,12))==='WEBP';
+  if(!png&&!jpeg&&!webp)throw new Error('请选择 JPG、PNG 或 WebP 图片。HEIC 照片请先导出为 JPEG。');
+  let bitmap;
+  try{
+    bitmap=await createImageBitmap(file,{imageOrientation:'from-image'});
+  }catch{throw new Error('照片无法解码，请检查文件或改用 JPG、PNG 格式。');}
+  try{
+    if(!bitmap.width||!bitmap.height||bitmap.width*bitmap.height>52000000)throw new Error('照片像素过多或尺寸无效，请缩小后重试。');
+    const scale=Math.min(1,2400/Math.max(bitmap.width,bitmap.height));
+    const width=Math.max(1,Math.round(bitmap.width*scale));
+    const height=Math.max(1,Math.round(bitmap.height*scale));
+    const canvas=document.createElement('canvas');
+    canvas.width=width;canvas.height=height;
+    const ctx=canvas.getContext('2d',{alpha:false});
+    if(!ctx)throw new Error('无法预处理这张照片，请重新打开工作台。');
+    ctx.imageSmoothingQuality='high';
+    ctx.fillStyle='#fff';ctx.fillRect(0,0,width,height);
+    ctx.drawImage(bitmap,0,0,width,height);
+    // Preserve crisp text on screenshots when possible. Re-encoding also
+    // bakes the orientation into the pixels and omits camera metadata.
+    const cap=4*1024*1024;
+    const fits=s=>s.startsWith('data:image/') && s.length<Math.floor(cap*4/3);
+    let source=png?canvas.toDataURL('image/png'):'';
+    for(const quality of [.93,.85,.74]){
+      if(fits(source))break;
+      source=canvas.toDataURL('image/jpeg',quality);
+    }
+    if(!fits(source))throw new Error('处理后照片仍然过大，请只截取需要的部分。');
+    return {title:file.name||'粘贴的截图',kind:'photo',source,width,height,keepPhoto:false};
+  }finally{bitmap.close?.();}
+}
+function importPhoto(file){
+  if(!file||controller||busy)return;
+  mode='photo';
+  return load('正在本机处理照片…',()=>preparePhoto(file),doc=>{
+    selectedPhoto=doc;previousPhoto=null;
+  });
+}
+// A screenshot of exactly the same lesson as the text example. This sample
+// is never treated as results for a user's own photo.
+function photoExample(){
+  const canvas=document.createElement('canvas');
+  canvas.width=1260;canvas.height=764;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#f4f7f3';ctx.fillRect(0,0,1260,764);
+  ctx.fillStyle='#ffffff';ctx.fillRect(38,34,1184,696);
+  ctx.fillStyle='#187256';ctx.font='bold 21px sans-serif';ctx.fillText('FOLIO     /     ALGORITHMS     01',99,106);
+  ctx.fillStyle='#192e25';ctx.font='bold 55px Georgia,serif';ctx.fillText('Binary Search',96,182);
+  ctx.fillStyle='#c8e4d6';ctx.fillRect(98,212,1064,3);
+  ctx.fillStyle='#253a32';ctx.font='29px Georgia,serif';
+  let y=269;
+  for(const paragraph of example.source.split('\n\n').slice(1)){
+    let line='';
+    for(const word of paragraph.split(' ')){
+      if(ctx.measureText(line+word).width>1055){ctx.fillText(line,98,y);line='';y+=43;}
+      line+=word+' ';
+    }
+    ctx.fillText(line,98,y);y+=68;
+  }
+  return {kind:'photo',title:'Binary Search.png',width:1260,height:764,source:canvas.toDataURL('image/png'),sample:true};
+}
+function showPhoto(){
+  const doc=page==='reader'?result:pickSource();
+  if(doc?.kind!=='photo')return;
+  panel='photo';
+  modal(`<div class="sectionhead"><div class="name cut">${esc(doc.title)}</div><div class="right">
+    <button class="secondary" data-act="zoom-photo" aria-pressed="false">原始大小</button>${btn('close','X','关闭大图')}</div></div>
+    <div class="photoFull"><img alt="${esc(doc.title)}" src="${esc(doc.source)}"></div>`);
+}
+async function load(label,fn,assign){
+  const seq=++importRev;busy=label;hint='';home();
+  try{
+    const res=await fn();
+    if(seq!==importRev)return;
+    assign(res);
+    if(mode!=='photo'&&pickSource()?.source.length>limit)hint='内容超过 60,000 字。可直接编辑预览中的原文，缩短后再选择操作。';
+  }catch(e){if(seq===importRev)hint=e.message;}
+  finally{if(seq===importRev){busy='';if(page==='home')home();}}
+}
+async function importFile(file){
+  if(!file||controller)return;
+  if(file.type?.startsWith('image/')||/\.(png|jpe?g|webp|heic|heif)$/i.test(file.name))return importPhoto(file);
+  mode='file';
+  await load('正在本机读取文件…',async()=>{
+    if(file.size>20*1024*1024)throw new Error('文件超过 20 MB，请拆分或粘贴选段。');
+    const name=file.name,extension=name.toLowerCase().split('.').at(-1);
+    let body='';
+    if(extension==='pdf')body=await pdfText(file);
+    else if(extension==='docx')body=await wordText(file);
+    else{
+      if(file.size>2500000)throw new Error('文本文件太大，请先截取要处理的段落。');
+      if(!/^text\//.test(file.type)&&!/^(txt|md|mdx|rst|log|csv|tsv|json|xml|yml|yaml|py|js|jsx|tsx|ts|mjs|html|css|cs|vue|c|cc|h|hpp|cpp|swift|sql|rs|go|sh|java|lua|rb|kt|tex|s|asm|toml|makefile|r|pl|jl|php)$/i.test(extension))throw new Error('暂不支持此类型。请选择可读文本、代码、PDF 或 DOCX。');
+      const data=await file.arrayBuffer();
+      try{body=new TextDecoder('utf-8',{fatal:true}).decode(data);}catch{throw new Error('请将文件另存为 UTF-8 文本。');}
+      if(body.includes('\0'))throw new Error('检测到二进制内容，请改用文本文件。');
+    }
+    if(!body.trim())throw new Error('没有读到文字，请检查文件内容。');
+    return {kind:'file',title:name,source:body};
+  },doc=>{selectedFile=doc;previousFile=null;});
+}
+async function importRepo(){
+  if(busy)return;
+  await load('正在读取公开仓库…',()=>api('repository',{url:address}),data=>{
+    repo={...data,added:[],kind:'github',title:data.name,url:address,
+      source:['# '+data.name,data.readme?'## README\n'+data.readme:'',data.outline?'## 目录摘要\n'+data.outline:''].filter(Boolean).join('\n\n')};
+  });
+}
+async function addFile(){
+  const path=$('#whichFile')?.value;
+  if(!path){showError('请先选择一个文件。');return;}
+  const old=repo;
+  await load('正在添加源码…',()=>api('file',{url:old.url,path}),data=>{
+    old.added.push(data.path);
+    old.source+='\n\n## '+data.path+'\n'+data.content;
+  });
+}
+function outputText(){
+  return result.turns.map(t=>(t.question?'## '+t.question+'\n\n':'')+t.answer).join('\n\n');
+}
+async function copyInPanel(action,text,feedback){
+  const button=dialog.querySelector('[data-act="'+action+'"]');
+  if(!button||!text)return;
+  dialog.querySelector('.manualCopy')?.remove();
+  for(const item of dialog.querySelectorAll('[data-original]'))item.innerHTML=item.dataset.original;
+  if(!button.dataset.original)button.dataset.original=button.innerHTML;
+  try{
+    await navigator.clipboard.writeText(text);
+    button.textContent=feedback;
+  }catch{
+    if(!button.isConnected)return;
+    const area=document.createElement('textarea');
+    area.className='manualCopy';area.value=text;area.readOnly=true;
+    area.setAttribute('aria-label','请手动复制已选文字');
+    button.closest('.authIssue,.handoff').append(area);area.focus();area.select();
+    button.textContent='按 ⌘C 复制';
+  }
+}
+async function copy(text){
+  try{await navigator.clipboard.writeText(text);toast('已复制');}
+  catch{
+    const area=document.createElement('textarea');area.value=text;document.body.appendChild(area);area.select();
+    const ok=document.execCommand('copy');area.remove();toast(ok?'已复制':'请选中文字后复制。');
+  }
+}
+function download(){
+  const url=URL.createObjectURL(new Blob([outputText()],{type:'text/markdown;charset=UTF-8'}));
+  const a=document.createElement('a');a.href=url;a.download=(result.title.slice(0,70)+'-'+keyFor(result.action)[2]).replace(/[\\/:*?"<>|\x00-\x1f]/g,'_')+'.md';
+  document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);
+}
+let previousFile=null;
+function exitSample(){if(selectedFile?.sample){selectedFile=previousFile;previousFile=null;}}
+async function runEvent(act,id){
+  if(controller&&!['stop','copy-source','copy','download','theme','manage','close','expand-photo','zoom-photo'].includes(act)){toast('请等待生成完成，或点击停止生成。');return;}
+  if(page==='home'&&act!=='theme'){hint='';const el=$('#hint');if(el)el.hidden=true;}
+  switch(act){
+    case 'home':cancelImport();home();break;
+    case 'back':if(result.fromHistory)return runEvent('history');home();break;
+    case 'own':
+      if(result?.kind==='photo'){mode='photo';if(selectedPhoto?.sample){selectedPhoto=previousPhoto;previousPhoto=null;}}
+      else{exitSample();mode='file';}
+      home();break;
+    case 'theme':await preference({theme:prefs.theme==='dark'?'light':'dark'});paintHeader();break;
+    case 'models':pendingAction='';openModels();break;
+    case 'mode':if(busy)return;mode=id;home();if(mode==='text')$('#typed')?.focus();if(mode==='github')$('#github')?.focus();break;
+    case 'example':
+      if(panel)dismiss();
+      if(mode==='photo'||(page==='reader'&&result?.kind==='photo')){
+        if(!selectedPhoto?.sample)previousPhoto=selectedPhoto;
+        selectedPhoto=photoExample();mode='photo';
+      }else{
+        if(!selectedFile?.sample)previousFile=selectedFile;
+        selectedFile=example;mode='file';
+      }
+      home();break;
+    case 'pick':$('#picker').click();break;
+    case 'pick-photo':$('#photo-picker').click();break;
+    case 'expand-photo':showPhoto();break;
+    case 'zoom-photo':{
+      const actual=$('.photoFull').classList.toggle('actual');
+      const button=$('[data-act="zoom-photo"]');
+      button.setAttribute('aria-pressed',String(actual));
+      button.textContent=actual?'适应窗口':'原始大小';break;
+    }
+    case 'remove':
+      if(mode==='photo'){selectedPhoto=selectedPhoto?.sample?previousPhoto:null;previousPhoto=null;}
+      else if(mode==='github')repo=null;
+      else if(selectedFile?.sample)exitSample();
+      else selectedFile=null;
+      home();break;
+    case 'clear-text':typed='';home();$('#typed').focus();break;
+    case 'importRepo':await importRepo();break;
+    case 'addFile':await addFile();break;
+    case 'cancel-import':cancelImport();home();break;
+    case 'execute':await execute(id);break;
+    case 'other':if(!result.sample&&result.action===id&&result.language===prefs.language&&!result.error)break;await execute(id,asDocument(result));break;
+    case 'ask':{
+      const q=$('#ask').value.trim();if(q)await execute(result.action,asDocument(result),q);else $('#ask').focus();break;
+    }
+    case 'retry':await execute(result.action,asDocument(result),result.pending||'');break;
+    case 'stop':if(controller){controller.abort();await api('stop',{job}).catch(()=>{});}break;
+    case 'edit':mode='text';typed=result.source;home();$('#typed').focus();break;
+    case 'copy-source':await copy(result.source);break;
+    case 'copy':await copy(outputText());break;
+    case 'download':download();break;
+    case 'history':cancelImport();if(!preview)recent=await api('history');showHistory();break;
+    case 'record':result={...await api('get',{id}),fromHistory:true};viewResult();break;
+    case 'delete':confirmDelete(id);break;
+    case 'clear-all':confirmDelete('');break;
+    case 'confirmDelete':
+      if(id)await api('remove',{id});else await api('clear');
+      dismiss();return runEvent('history');
+    case 'close':if(auth.waiting)auth=await api('cancel');dismiss();break;
+    case 'provider':
+      if(auth.waiting)return;
+      refreshSeq++;provider=id;loading=false;catalog=[];whichModel=prefs.provider===provider?prefs.model:'';connectMessage='';
+      if(!preview&&(provider==='ollama'||(account()?.enabled&&!auth.issue)))await refreshModels();else modelPanel();
+      break;
+    case 'refresh':await refreshModels();break;
+    case 'check-network':{
+      const button=$('[data-act="check-network"]');
+      if(button)button.disabled=true;
+      try{network=await api('network');}
+      finally{if(panel==='models')modelPanel();}
+      break;
+    }
+    case 'copy-diagnostic':
+      if(auth.issue?.diagnostic)await copyInPanel('copy-diagnostic',auth.issue.diagnostic,'已复制诊断');
+      break;
+    case 'copy-task':{
+      const task=pendingAction;
+      if(!task||task.question)break;
+      const {kind,title,source}=task.doc;
+      const payload={kind,action:task.action,language:prefs.language};
+      if(kind!=='photo')Object.assign(payload,{title,source});
+      const {text}=await api('prompt',payload);
+      if(task===pendingAction&&provider==='chatgpt')await copyInPanel('copy-task',text,kind==='photo'?'已复制照片指令':'已复制指令和原文');
+      break;
+    }
+    case 'open-chatgpt':await api('chatgpt');break;
+    case 'login':case 'addAccount':
+      if(auth.waiting)return;
+      refreshSeq++;connectMessage='';loading=false;
+      auth=await api('login',act==='login'&&account()?{id:auth.active}:{});
+      modelPanel();watchLogin();break;
+    case 'cancelLogin':clearTimeout(watcher);auth=await api('cancel');modelPanel();break;
+    case 'welcome':auth=await api('welcome');modelPanel();break;
+    case 'logout':{
+      const id=auth.active;
+      refreshSeq++;loading=true;catalog=[];connectMessage='正在退出…';modelPanel();
+      auth=await api('logout',{id});loading=false;connectMessage=auth.status;
+      if(prefs.provider==='chatgpt')await preference({provider:'chatgpt',model:''});
+      paintHeader();modelPanel();break;
+    }
+    case 'manage':await api('manage');break;
+    case 'useModel':{
+      if(!catalog.some(m=>m.id===whichModel))return;
+      if(provider==='chatgpt'&&!account()?.welcomed)auth=await api('welcome');
+      await preference({provider,model:whichModel});
+      const task=pendingAction;dismiss();paintHeader();
+      if(task)await execute(task.action,task.doc,task.question);
+      else{if(page==='home')home();else if(page==='reader')viewResult();toast('已选择 '+whichModel);}
+      break;
+    }
+  }
+}
+function fire(act,id){runEvent(act,id).catch(e=>showError(e.message));}
+document.addEventListener('click',e=>{
+  const button=e.target.closest('button[data-act]');if(button&&!button.disabled)fire(button.dataset.act,button.dataset.id);
+  else if(e.target===dialog){
+    const box=dialog.getBoundingClientRect();
+    if(e.clientX<box.left||e.clientX>box.right||e.clientY<box.top||e.clientY>box.bottom)fire('close');
+  }
+});
+dialog.addEventListener('cancel',e=>{e.preventDefault();fire('close');});
+document.addEventListener('keydown',e=>{
+  if(e.isComposing||e.key!=='Enter')return;
+  if(e.target.id==='github'){e.preventDefault();fire('importRepo');}
+  if(e.target.id==='ask'){e.preventDefault();fire('ask');}
+});
+document.addEventListener('change',async e=>{
+  const node=e.target;
+  try{
+    if(node.id==='picker'){const file=node.files[0];node.value='';await importFile(file);}
+    if(node.id==='photo-picker'){const file=node.files[0];node.value='';await importPhoto(file);}
+    if(node.id==='keepPhoto'&&selectedPhoto)selectedPhoto.keepPhoto=node.checked;
+    if(node.id==='language'){await preference({language:node.value});if(page==='reader')toast('下次处理将使用'+node.value);}
+    if(node.id==='saveHistory')await preference({history:node.checked});
+    if(node.id==='models'){whichModel=node.value;}
+    if(node.id==='account'){
+      auth=await api('select',{id:node.value});paintHeader();catalog=[];whichModel='';connectMessage='';
+      if(prefs.provider==='chatgpt')await preference({provider:'chatgpt',model:''});
+      paintHeader();
+      if(account()?.enabled)await refreshModels();else modelPanel();
+    }
+  }catch(e){showError(e.message);}
+});
+document.addEventListener('input',e=>{
+  const n=e.target,value=n.value;
+  if(n.id==='github')address=value;
+  if(n.id==='typed'||n.id==='original'){
+    if(n.id==='typed')typed=value;else if(!pickSource()?.sample)pickSource().source=value;
+    $('#count').textContent=fmt(value.length)+(n.id==='typed'?' / 60,000':'')+' 字';
+    showError(value.length>limit?'原文超过 60,000 字，请选取部分内容。':'');
+  }
+  if(n.id==='search')filterHistory(value);
+});
+document.addEventListener('paste',e=>{
+  if(dialog.open||controller||busy||page!=='home'||!e.clipboardData)return;
+  const items=Array.from(e.clipboardData.items||[]).filter(i=>i.kind==='file'&&i.type.startsWith('image/'));
+  if(!items.length)return;
+  e.preventDefault();
+  if(items.length>1){toast('一次只可粘贴一张照片。');return;}
+  return importPhoto(items[0].getAsFile());
+});
+document.addEventListener('dragover',e=>{
+  if(!e.dataTransfer.types.includes('Files'))return;
+  e.preventDefault();if(!dialog.open&&!controller&&!busy)$('#drop').hidden=false;
+});
+document.addEventListener('dragleave',e=>{if(!e.relatedTarget)$('#drop').hidden=true;});
+document.addEventListener('drop',e=>{
+  if(!e.dataTransfer.files.length)return;e.preventDefault();$('#drop').hidden=true;
+  if(dialog.open||controller||busy)return;
+  if(e.dataTransfer.files.length!==1){toast('一次请导入一份文件。');return;}
+  return importFile(e.dataTransfer.files[0]);
+});
+async function boot(){
+  try{
+    if(!preview){
+      const data=await api('init');prefs=data.prefs;auth=data.auth;recent=data.recent;network=data.network;
+    }
+    home();
+  }catch(e){
+    root.innerHTML=`<section class="shell"><div class="empty surface"><h2>工作台尚未连接</h2><p class="muted">${esc(e.message)}</p></div></section>`;
+  }
+}
+boot();
