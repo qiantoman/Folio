@@ -25,7 +25,7 @@ test('GitHub source allows only public repo roots and text paths',()=>{
   for(const path of ['.env','../a.cpp','.hidden/key.js','a/b.exe','secrets.json','key.pem','src/test\0.md'])assert.equal(isSource(path),false);
   assert(isSource('src/示例.ts'));assert(isSource('main.cpp'));
 });
-test('GitHub import reads README, tree and ONLY selected text',async()=>{
+test('GitHub import automatically includes safe implementation files and supports manual reads',async()=>{
   const calls=[];
   const g=githubClient(async(url,opts)=>{
     assert.equal(opts.redirect,'error');calls.push(url);
@@ -35,11 +35,12 @@ test('GitHub import reads README, tree and ONLY selected text',async()=>{
     return new Response('int main() {}');
   });
   const r=await g.repository('github.com/test/project',signal);
-  assert.deepEqual(r.files,['lib/代码.cpp']);assert.equal(r.readme,'Test README');assert.equal(calls.length,2);
+  assert.deepEqual(r.files,['lib/代码.cpp']);assert.equal(r.readme,'Test README');assert.equal(calls.length,3);
+  assert.deepEqual(r.documents,[{path:'lib/代码.cpp',content:'int main() {}'}]);
   const file=await g.file('github.com/test/project',r.files[0],signal);assert.equal(file.content,'int main() {}');
   assert(calls.at(-1).includes('/contents/lib/%E4%BB%A3%E7%A0%81.cpp'));
   await assert.rejects(g.file('github.com/test/project','../secret.txt',signal));
-  assert.equal(calls.length,3);
+  assert.equal(calls.length,4);
 });
 test('HTTP errors and missing README are handled',async()=>{
   const missing=githubClient(async u=>u.endsWith('/readme')?new Response('',{status:404}):json({tree:[]}));

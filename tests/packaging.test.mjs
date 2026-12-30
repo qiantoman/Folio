@@ -42,6 +42,7 @@ test('Installed files are selected explicitly, PDFs and icons are preserved and 
   assert.equal(config.asar,true);assert.equal(config.publish,null);
   assert.equal(JSON.parse(readFileSync(join(src,'package.json'))).main,'desktop.mjs');
   const staged=readdirSync(src,{recursive:true});
+  assert(staged.includes('clipboard-preload.cjs'));assert(config.files.includes('clipboard-preload.cjs'));
   assert(!staged.some(f=>/accounts\.json|node_modules|\.command|\.test\.mjs|\.folio-workbench|\.env/.test(f)));
   const pdf='client/vendor/pdf';
   assert.deepEqual(readdirSync(join(src,pdf),{recursive:true}).sort(),readdirSync(join(root,pdf),{recursive:true}).sort());
@@ -57,7 +58,7 @@ test('Installed files are selected explicitly, PDFs and icons are preserved and 
   const {start}=await import(pathToFileURL(join(src,'lib/app.mjs')));
   const s=await start({dir:join(dir,'data'),http:async()=>{throw Error('offline');}});
   try{
-    for(const item of ['/','/main.js','/vendor/pdf/pdf.worker.min.mjs']){
+    for(const item of ['/','/main.js','/clipboard.js','/clipboard.css','/codeview.js','/codeview.css','/repository.js','/repository.css','/vendor/pdf/pdf.worker.min.mjs']){
       const r=await fetch(s.origin+item);assert(r.ok);await r.arrayBuffer();
     }
     const status=await fetch(s.origin+'/api/status',{method:'POST',headers:{origin:s.origin,'Content-Type':'application/json',
@@ -136,7 +137,9 @@ test('Desktop smoke entry uses a separate data directory and reaches the protect
       constructor(opts){
         assert(opts.webPreferences.sandbox&&!opts.webPreferences.nodeIntegration&&!opts.show);
         this.webContents={setWindowOpenHandler(){},on(){},executeJavaScript:code=>runInNewContext(code,{
-          document:{querySelector:()=>true,querySelectorAll:()=>[1,2,3]},setTimeout,
+          document:{querySelector:()=>({click(){}}),querySelectorAll:()=>[1,2,3],
+            createElement:()=>({querySelector:()=>true})},setTimeout,
+          Repo:{create:spec=>spec,workspace:spec=>spec.name},
           sessionStorage:{getItem:key=>key==='folioSession'?this.secret:''},
           fetch:(path,init)=>fetch(this.origin+path,{...init,headers:{...init.headers,origin:this.origin}})
         })};

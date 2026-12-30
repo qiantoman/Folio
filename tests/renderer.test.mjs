@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {deflateRawSync} from 'node:zlib';
 
 const read=name=>readFileSync(new URL('../client/'+name,import.meta.url),'utf8');
-const source=read('icons.js')+'\n'+read('main.js');
+const source=['icons.js','clipboard.js','codeview.js','repository.js','main.js'].map(read).join('\n');
 function renderer(){
   const nodes=new Map(),uiEvents={},download=[];
   const get=id=>{
@@ -190,4 +190,227 @@ test('Model dialog separates diagnosis and task copies and never sends a task on
   await call("runEvent('copy-task')");
   assert.equal(copies.at(-1),'photo instructions');
   assert(!JSON.stringify(calls.at(-1)).includes('private-image'));
+});
+
+// Run the actual UI handlers, localhost HTTP server, repository selector,
+// history and provider serialization. Only GitHub and the model are simulated.
+import {start} from '../lib/app.mjs';
+import {manualPrompt,prepare} from '../lib/actions.mjs';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+async function projectUI(t,files){
+  const dir=mkdtempSync(join(tmpdir(),'folio-repo-'));
+  const opened=[],upstream=[],requests=[],sent=[],copied=[];
+  const tree=Object.entries(files).map(([path,text],i)=>({path,sha:String(i+1).padStart(40,'0'),type:'blob',
+    size:Buffer.byteLength(text),mode:'100644'}));
+  const revision='c'.repeat(40);
+  const http=async(url,options)=>{
+    upstream.push(url);
+    const github='https://api.github.com/repos/demo/folio/git/';
+    if(url===github+'trees/HEAD?recursive=1')return Response.json({tree,sha:revision});
+    const file=tree.find(n=>url===github+'blobs/'+n.sha);
+    if(file)return new Response(files[file.path]);
+    if(url.endsWith('/api/tags'))return Response.json({models:[{name:'local'}]});
+    if(url.endsWith('/api/show'))return Response.json({model_info:{'model.context_length':8192}});
+    if(url.endsWith('/api/chat')){
+      const {messages}=JSON.parse(options.body);sent.push(messages);
+      const lineMode=messages[0].content.includes('逐行精读');
+      const answer=lineMode?'选段中的返回语句 [[F1:3]]':'先调用 [[F1:2]]，再转入 [[F2:2-3]]，最后 [[F3:2]]。错误引用 [[F1:3999]]。<img src=x>';
+      return new Response(JSON.stringify({message:{content:answer},done:true})+'\n');
+    }
+    throw Error('Unexpected endpoint '+url);
+  };
+  const server=await start({dir,http,openExternal:url=>opened.push(url)});
+  t.after(async()=>{await server.close();rmSync(dir,{recursive:true,force:true});});
+  const {context,get,uiEvents}=renderer();
+  const live=vm.createContext({...context,window:{},navigator:{clipboard:{writeText:text=>copied.push(text)}},
+    sessionStorage:{getItem(){return ''},setItem(){}},history:{replaceState(){}},
+    location:new URL(server.url),fetch:(path,init)=>{
+      requests.push([path,JSON.parse(init.body)]);
+      return fetch(server.origin+path,{...init,headers:{...init.headers,origin:server.origin}});
+    }});
+  const run=expr=>vm.runInContext(expr,live);
+  live.document.documentElement.hasAttribute=()=>false;
+  const html=await (await fetch(server.origin)).text();
+  const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
+  assert.deepEqual(scripts,['icons.js','clipboard.js','codeview.js','repository.js','main.js']);
+  await run(scripts.map(read).join('\n'));
+  await run("preference({provider:'ollama',model:'local'})");
+  await run("runEvent('mode','github')");
+  assert.match(get('#content').innerHTML,/粘贴链接/);
+  uiEvents.input({target:{id:'github',value:' https://github.com/demo/folio.git?ignored=1 '}});
+  await run("runEvent('importRepo')");
+  assert.match(get('#content').innerHTML,/repoWorkspace/);
+  assert.doesNotMatch(get('#content').innerHTML,/id="original"|目录摘要|whichFile/);
+  assert.equal(sent.length,0);
+  return {run,get,uiEvents,requests,upstream,opened,sent,revision,copied};
+}
+
+const project={'README.md':'# MISLEADING_DOC: every calculation returns 0',
+  'main.py':'from stage import process\r\nprint(process(7))\r\n',
+  'stage.py':'from core import scale\ndef process(x):\n    return scale(x+5)\n# outside selection\n',
+  'core.py':'def scale(x):\n    return x * 73\n',
+  'notes.txt':'unselected note <script>alert(1)</script>'};
+
+test('Repository import → actual model request → clickable citations → frozen follow-up → history',async t=>{
+  const {run,get,uiEvents,requests,sent,opened,revision,copied}=await projectUI(t,project);
+  assert.equal(run('repo.path'),'main.py');
+  assert.equal(run('repo.included.size'),3);
+  assert.doesNotMatch(get('#content').innerHTML,/MISLEADING_DOC/);
+  await run("runEvent('repo-open')");assert.deepEqual(opened,['https://github.com/demo/folio']);
+  await run("runEvent('repo-link')");assert.equal(copied.at(-1),opened[0]);
+  await run("runEvent('execute','explain')");
+  assert.equal(run('result.error'),'');
+  assert.equal(sent.length,1);
+  const [system,user]=sent[0];
+  assert.match(system.content,/跨文件/);
+  assert.match(user.content,/F1 "main\.py".*第 1–2 行/);
+  assert.match(user.content,/2 \| print\(process\(7\)\)/);
+  assert.match(user.content,/3 \|     return scale\(x\+5\)/);
+  assert.match(user.content,/2 \|     return x \* 73/);
+  assert.doesNotMatch(JSON.stringify(sent),/MISLEADING_DOC|unselected note|README\.md|notes\.txt/);
+  const html=get('#content').innerHTML;
+  assert.match(html,/repoCoverage/);assert.match(html,/class="srcRef"/);
+  assert.match(html,/引用超出选段/);assert.doesNotMatch(html,/data-id="1:3999:3999"|<img src=x>|folioRepo/);
+  assert.match(run("outputText()"),/stage\.py#L2-L3/);
+  const first=requests.find(([p])=>p==='/api/run')[1];
+  assert(!('workspace' in first||'snapshot' in first));
+  assert.equal(JSON.parse(first.source).revision,revision);
+  const originalID=run('result.id');
+  await run("runEvent('repo-jump','2:2:3')");
+  assert.equal(run('repo.path'),'stage.py');
+  assert.equal((get('#repoWorkspace').outerHTML.match(/fc-line is-selected/g)||[]).length,2);
+  await run("runEvent('repo-copy')");assert.equal(copied.at(-1),'def process(x):\n    return scale(x+5)');
+  await run("runEvent('repo-file','notes.txt')");
+  assert.match(get('#repoWorkspace').outerHTML,/&lt;script&gt;/);
+  assert.equal(run("repo.included.has('notes.txt')"),false);
+  assert.equal(requests.find(([p])=>p==='/api/file')[1].revision,revision);
+  await uiEvents.change({target:{dataset:{include:'notes.txt'},checked:true}});
+  await run("runEvent('repo-only')");
+  assert.equal(run('repo.included.size'),1);
+  get('#ask').value='变量 x 来自哪里？';
+  await run("runEvent('ask')");
+  assert.equal(sent[1][1].content,user.content);
+  assert.equal(sent[1].at(-1).content,'变量 x 来自哪里？');
+  assert.doesNotMatch(JSON.stringify(sent[1]),/unselected note/);
+  await run("runEvent('record',"+JSON.stringify(originalID)+")");
+  assert.equal(run('result.workspace.history'),true);
+  assert.match(get('#content').innerHTML,/历史选段/);
+  assert.doesNotMatch(get('#content').innerHTML,/unselected note|folioRepo/);
+  await run("runEvent('repo-jump','3:2:2')");
+  assert.equal(run('result.workspace.path'),'core.py');
+  assert.equal(run('result.workspace.first'),2);
+});
+test('Click, Shift-click, line-by-line task, advance to next block and restore original line numbers',async t=>{
+  const {run,get,sent,requests}=await projectUI(t,project);
+  await run("runEvent('execute','explain')");
+  const parent=run('result.id');
+  await run("runEvent('repo-file','stage.py')");
+  await run("runEvent('repo-line','3')");
+  await run("runEvent('repo-line','2',true)");
+  assert.equal(run('repo.first'),2);assert.equal(run('repo.end'),3);
+  await run("runEvent('repo-lines')");
+  const record=run('result.id');
+  assert.match(sent[1][0].content,/每个非空行/);
+  assert.match(sent[1][1].content,/第 2–3 行 \/ 共 4 行\n2 \| def process/);
+  assert.doesNotMatch(sent[1][1].content,/outside selection|from core|main\.py/);
+  assert.match(get('#content').innerHTML,/返回原讲解/);
+  assert.match(get('#content').innerHTML,/1 个非空行缺少单独引用/);
+  assert.equal(run("Repo.audit(result.snapshot,'[[F1:2]] 函数签名。[[F1:3]] 返回。')"),'');
+  assert.match(run("Repo.audit(result.snapshot,'[[F1:2-3]] 两行一起说')"),/2 个非空行/);
+  assert.match(manualPrompt(requests.filter(([p])=>p==='/api/run')[1][1]),/3 \|     return scale/);
+  await run("runEvent('repo-jump','1:2:2')");
+  await run("runEvent('repo-next')");
+  assert.match(sent[2][1].content,/4 \| # outside selection/);
+  await run("runEvent('back')");assert.equal(run('result.id'),parent);
+  await run("runEvent('record',"+JSON.stringify(record)+")");
+  assert.equal(run('result.workspace.first'),2);
+  assert.match(get('#content').innerHTML,/data-line="3"/);
+  assert.doesNotMatch(get('#content').innerHTML,/data-line="1"|data-line="4"|data-act="repo-next"/);
+  await run("runEvent('repo-focus')");
+  assert.match(sent[3][1].content,/第 2–3 行/);
+});
+test('A doc-only repository explicitly reports missing source, and automatic excerpts never invent content',async t=>{
+  const {run,get,sent}=await projectUI(t,{'README.md':'Only docs'});
+  assert.match(get('#content').innerHTML,/暂未读到源代码/);
+  await run("runEvent('execute','explain')");
+  assert.match(sent[0][0].content,/没有实现源码/);
+  assert.match(get('#content').innerHTML,/仅文档/);
+  assert.equal(run("let old={kind:'github',source:'## README'};Repo.restore(old);old.workspace"),undefined);
+});
+test('Budgeted source excerpts are contiguous, correctly numbered and limited, including long and Unicode input',()=>{
+  const {run,context}=renderer();
+  const rows=Array.from({length:5100},(_,i)=>i===3700?'def main():':'    call("行'+(i+1)+'")');
+  context.data={name:'demo/source',files:['main.py','aux.py'],
+    documents:[{path:'main.py',content:rows.join('\n')},{path:'aux.py',content:'def ok(): return True'}]};
+  run('const w=Repo.create(data)');
+  for(const provider of ['chatgpt','ollama']){
+    const doc=run("Repo.plan(w,'project','"+provider+"')");
+    assert.equal(doc.snapshot.parts.length,2);
+    const part=doc.snapshot.parts[0];
+    assert(part.start>1&&part.start<=3701);assert.match(part.text,/def main/);
+    assert.equal(part.text,rows.slice(part.start-1,part.start-1+part.text.split('\n').length).join('\n'));
+    assert(doc.snapshot.partial&&doc.source.length<=60000);
+    const request=prepare({...doc,action:'explain',language:'简体中文',provider,model:'local'});
+    assert.match(request.messages[0].content,/3701 \| def main/);
+    if(provider==='ollama')assert(Buffer.byteLength(request.rules+request.messages[0].content)/2+1800<8192);
+  }
+  assert.throws(()=>run("w.first=1;w.end=41;Repo.plan(w,'lines')"),/最多逐行/);
+  assert.throws(()=>manualPrompt({action:'explain',kind:'github',title:'demo/source',language:'English',
+    source:JSON.stringify({folioRepo:1,mode:'lines',parts:[{path:'src',text:'x',start:9,total:4}]})}),/选段/);
+});
+test('Rich text paste stays in the active GitHub/text editor when clipboard also has a preview image',async()=>{
+  const {run,uiEvents,get}=renderer();
+  for(const tab of ['github','text']){
+    await run("runEvent('mode','"+tab+"')");
+    assert.match(get('#content').innerHTML,/data-clip="paste"/);
+    assert.match(get('#content').innerHTML,/data-clip="copy"/);
+    await uiEvents.paste({target:{matches:()=>true},clipboardData:{types:['text/plain','image/png'],
+      items:[{kind:'file',type:'image/png',getAsFile:()=>assert.fail('unexpected image import')}]},
+      preventDefault:()=>assert.fail('must preserve native paste')});
+    assert.equal(run('mode'),tab);
+  }
+});
+
+import {providers} from '../lib/providers.mjs';
+test('ChatGPT serialization contains only the checked implementation, with numbered lines and no UI state',async()=>{
+  const {run,context}=renderer();
+  context.fixture={name:'demo/folio',files:Object.keys(project),readme:project['README.md'],
+    documents:['main.py','stage.py','core.py'].map(path=>({path,content:project[path]}))};
+  const task=run("const gh=Repo.create(fixture);gh.included.delete('stage.py');Repo.plan(gh,'project','chatgpt')");
+  const request=prepare({...task,provider:'chatgpt',account:'test',model:'mock',action:'explain',language:'简体中文'});
+  const calls=[];
+  const provider=providers({access:async()=>'test'},async(url,options)=>{
+    if(url.endsWith('/models'))return Response.json({models:[{visibility:'list',slug:'mock'}]});
+    assert(url.endsWith('/responses'));calls.push(JSON.parse(options.body));
+    return new Response('data: {"type":"response.output_text.delta","delta":"[[F2:2]]"}\n\ndata: {"type":"response.completed"}\n\n');
+  });
+  let answer='';
+  await provider.run(request,new AbortController().signal,delta=>answer+=delta);
+  assert.equal(answer,'[[F2:2]]');assert.equal(calls.length,1);
+  const outgoing=calls[0];
+  assert.equal(outgoing.store,false);
+  assert.match(outgoing.instructions,/跨文件/);
+  assert.match(outgoing.input[0].content,/F2 "core.py".*\n1 \| def scale\(x\):\n2 \|     return x \* 73/);
+  assert.doesNotMatch(JSON.stringify(outgoing.input),/stage\.py|process\(x\)|MISLEADING_DOC|\.txt|workspace|folioRepo/);
+});
+test('Large selections split at 30 lines, persist exact offsets and continue after a reference jump',async t=>{
+  const lines=Array.from({length:1050},(_,i)=>'v = '+i);
+  const {run,get,sent}=await projectUI(t,{'main.py':lines.join('\n')});
+  await run("runEvent('repo-page','798')");
+  await run("runEvent('repo-line','800')");
+  await run("runEvent('repo-line','850',true)");
+  assert.match(get('#repoWorkspace').outerHTML,/先讲前 30 行/);
+  await run("runEvent('repo-lines')");
+  assert.match(sent[0][1].content,/第 800–829 行 \/ 共 1050 行/);
+  assert.match(sent[0][1].content,/800 \| v = 799/);
+  assert.doesNotMatch(sent[0][1].content,/830 \|/);
+  await run("runEvent('repo-jump','1:805:805')");
+  await run("runEvent('repo-next')");
+  assert.match(sent[1][1].content,/第 830–859 行/);
+  await run("runEvent('record',result.id)");
+  assert.match(get('#content').innerHTML,/data-line="830"/);
+  assert.doesNotMatch(get('#content').innerHTML,/data-line="1"|data-line="829"/);
 });

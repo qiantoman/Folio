@@ -1,0 +1,14 @@
+#github,#typed{user-select:text;-webkit-user-select:text;-webkit-app-region:no-drag}
+.clipTools{display:inline-flex;align-items:center;gap:14px;flex-shrink:0}
+.clipTools button.textbtn{white-space:nowrap;width:auto;min-height:30px}
+.clipTools .ic{width:15px;height:15px}
+.clipTools button[data-clip=paste]{color:var(--green)}
+.clipTools button:hover{text-decoration:underline;text-underline-offset:3px}
+.gform>.clipTools{margin-top:8px}
+.gform>.clipTools+p{margin-top:3px}
+.typed .sectionhead>.clipTools{margin-left:auto}
+@media(max-width:480px){
+  .clipTools{gap:10px}
+  .typed .clipTools .ic{display:none}
+  .typed .sectionhead{padding:4px 10px}
+}

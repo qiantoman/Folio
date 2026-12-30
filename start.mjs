@@ -27,7 +27,7 @@ async function checkInstallation(start){
   let service;
   try{
     service=await start({dir,http:async()=>{throw Error('offline');}});
-    for(const path of ['/','/main.js','/icons.js','/view.css','/vendor/pdf/pdf.min.mjs','/vendor/pdf/pdf.worker.min.mjs']){
+    for(const path of ['/','/main.js','/icons.js','/clipboard.js','/clipboard.css','/repository.js','/repository.css','/codeview.js','/codeview.css','/view.css','/vendor/pdf/pdf.min.mjs','/vendor/pdf/pdf.worker.min.mjs']){
       const result=await fetch(service.origin+path,{signal:AbortSignal.timeout(4000)});
       if(!result.ok)throw new FriendlyError('资源不完整，请重新解压。缺少 '+path);
       await result.arrayBuffer();

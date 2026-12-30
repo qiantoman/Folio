@@ -10,7 +10,7 @@ function folio_problem() {
   exit 1
 }
 cd -- "${0:A:h}" || folio_problem '请检查解压后文件夹的访问权限。'
-for member in start.mjs package.json lib/{app,auth,state,providers,actions,sources,network}.mjs client/{index.html,main.js,icons.js,view.css}; do
+for member in start.mjs package.json lib/{app,auth,state,providers,actions,sources,network}.mjs client/{index.html,main.js,icons.js,view.css,clipboard.js,clipboard.css,codeview.js,codeview.css,repository.js,repository.css}; do
   [[ -r "$member" ]] || folio_problem "找不到或无法读取 $member 。请把整个 ZIP 解压到同一文件夹，不要单独移动 Folio.command。"
 done
 if [[ -x ./node_modules/.bin/electron && $# -eq 0 ]]; then

@@ -10,7 +10,9 @@ import pkg from '../package.json' with {type:'json'};
 export const versions=Object.freeze({builder:'26.18.1',electron:'45.8.2'});
 const project=fileURLToPath(new URL('../',import.meta.url));
 const print=message=>console.log('  '+message);
-const runtime=['desktop.mjs','client/index.html','client/main.js','client/icons.js','client/view.css','client/mark.svg',
+const runtime=['desktop.mjs','clipboard-preload.cjs',
+  'client/clipboard.css','client/clipboard.js','client/codeview.js','client/codeview.css','client/repository.js','client/repository.css',
+  'client/index.html','client/main.js','client/icons.js','client/view.css','client/mark.svg',
   'lib/actions.mjs','lib/app.mjs','lib/auth.mjs','lib/network.mjs','lib/providers.mjs','lib/sources.mjs','lib/state.mjs',
   'client/vendor/pdf/pdf.min.mjs','client/vendor/pdf/pdf.worker.min.mjs','licenses/Lucide.txt','licenses/PDF.js.txt'];
 const create=path=>mkdirSync(path,{recursive:true,mode:0o700});
@@ -47,7 +49,7 @@ export function stage(from,to){
   const config={
     appId:'local.folio.workbench',productName:'Folio',electronVersion:versions.electron,asar:true,
     directories:{buildResources:'build',output:'output'},npmRebuild:false,publish:null,
-    files:['desktop.mjs','lib/**/*','client/**/*','licenses/**/*','package.json'],
+    files:['desktop.mjs','clipboard-preload.cjs','lib/**/*','client/**/*','licenses/**/*','package.json'],
     mac:{target:'dir',category:'public.app-category.productivity',icon:'build/Folio.icns',
       identity:'-',hardenedRuntime:false,notarize:false}
   };

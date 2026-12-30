@@ -2,6 +2,7 @@
 import { app, BrowserWindow, dialog, Menu, shell, session } from 'electron';
 import { writeFileSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tmpdir } from 'node:os';
 import { start } from './lib/app.mjs';
 import { publicMessage } from './lib/state.mjs';
@@ -37,12 +38,55 @@ function configureMenu(){
       {role:'unhide',label:'全部显示'},{type:'separator'},{role:'quit',label:'退出 Folio'}]},
     {label:'编辑',submenu:[
       {role:'undo',label:'撤销'},{role:'redo',label:'重做'},{type:'separator'},
-      {role:'cut',label:'剪切'},{role:'copy',label:'复制'},{role:'paste',label:'粘贴'},
-      {role:'selectAll',label:'全选'}]},
+      {role:'cut',label:'剪切',accelerator:'CmdOrCtrl+X'},{role:'copy',label:'复制',accelerator:'CmdOrCtrl+C'},
+      {role:'paste',label:'粘贴',accelerator:'CmdOrCtrl+V'},{role:'selectAll',label:'全选',accelerator:'CmdOrCtrl+A'}]},
     {label:'显示',submenu:[{role:'resetZoom',label:'实际大小'},{role:'zoomIn',label:'放大'},
       {role:'zoomOut',label:'缩小'},{type:'separator'},{role:'togglefullscreen',label:'切换全屏'}]},
     {label:'窗口',submenu:[{role:'minimize',label:'最小化'},{role:'zoom',label:'缩放'},{role:'close',label:'关闭窗口'}]}
   ]));
+}
+
+function configureEditing(window,origin){
+  const contents=window.webContents;
+  const shortcuts=new Map([['c','copy'],['v','paste'],['x','cut'],['a','selectAll']]);
+  function localPage(){
+    if(window.isDestroyed()||contents.isDestroyed())return false;
+    try{
+      const url=new URL(contents.getURL());
+      return url.origin===origin&&url.pathname==='/';
+    }catch{return false;}
+  }
+  // Route real key presses through Chromium's editing commands. Preventing
+  // the original event also suppresses a second paste from menu accelerators.
+  contents.on('before-input-event',(event,input)=>{
+    const shortcut=process.platform==='darwin'?input.meta&&!input.control:input.control&&!input.meta;
+    if(!shortcut||input.type!=='keyDown'||input.shift||input.alt||input.isComposing||!localPage())return;
+    const edit=shortcuts.get(input.key?.toLowerCase());
+    if(!edit)return;
+    event.preventDefault();
+    contents[edit]();
+  });
+  contents.on('context-menu',(event,{isEditable,selectionText,editFlags:flags={}})=>{
+    if(!localPage()||(!isEditable&&!selectionText))return;
+    event.preventDefault();
+    const hasSelection=!!selectionText||!!flags.canCopy;
+    const item=(label,command,enabled=true)=>({label,enabled,click:()=>{if(localPage())contents[command]();}});
+    const entries=[];
+    if(isEditable)entries.push(item('撤销','undo',!!flags.canUndo),item('重做','redo',!!flags.canRedo),
+        {type:'separator'},item('剪切','cut',hasSelection&&flags.canCut!==false));
+    entries.push(item('复制','copy',hasSelection));
+    if(isEditable)entries.push(item('粘贴','paste'),{type:'separator'},item('全选','selectAll'));
+    Menu.buildFromTemplate(entries).popup({window});
+  });
+  // Commands only. No renderer gets a clipboard API, raw clipboard contents,
+  // or a way to send arbitrary IPC. Keep the session permissions default-deny.
+  contents.ipc.handle('folio:edit-input',(event,command)=>{
+    if(event.sender!==contents||!localPage()||!window.isFocused()||
+      !event.senderFrame||event.senderFrame!==contents.mainFrame||
+      (command!=='copy'&&command!=='paste'))return false;
+    contents[command]();
+    return true;
+  });
 }
 
 async function checkWindow(){
@@ -54,7 +98,20 @@ async function checkWindow(){
       if(actions.length===3 && document.querySelector('#zone') && document.querySelector('#model')){
         const status=await fetch('/api/status',{method:'POST',body:'{}',
           headers:{'Content-Type':'application/json','X-Folio-Session':sessionStorage.getItem('folioSession')}});
-        return status.ok && Array.isArray((await status.json()).accounts);
+        if(!status.ok||!Array.isArray((await status.json()).accounts))return false;
+        // Check the actual packaged controls without using the OS clipboard,
+        // making a network request or spending any model quota.
+        const find=selector=>document.querySelector(selector);
+        find('[data-act="mode"][data-id="github"]').click();
+        if(!find('#github')||!find('[data-field="github"][data-clip="paste"]'))return false;
+        find('[data-act="mode"][data-id="text"]').click();
+        if(!find('#typed')||!find('[data-field="typed"][data-clip="copy"]'))return false;
+        const sample=Repo.create({name:'example/sample',files:['main.py'],
+          documents:[{path:'main.py',content:'print(11)'}]});
+        const slot=document.createElement('div');
+        slot.innerHTML=Repo.workspace(sample);
+        return !!slot.querySelector('[data-act="repo-line"][data-id="1"]')&&
+          !!slot.querySelector('[data-act="repo-file"][data-id="main.py"]');
       }
       await new Promise(r=>setTimeout(r,100));
     }
@@ -78,11 +135,13 @@ async function launch(){
   session.defaultSession.setPermissionRequestHandler((_contents,_permission,cb)=>cb(false));
   win=new BrowserWindow({width:1190,height:865,minWidth:740,minHeight:620,show:false,
     backgroundColor:'#f8f9f6',title:'Folio',autoHideMenuBar:true,
-    webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,devTools:!app.isPackaged}});
+    webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,devTools:!app.isPackaged,
+      preload:fileURLToPath(new URL('./clipboard-preload.cjs',import.meta.url))}});
   win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
   win.webContents.on('will-navigate',(event,url)=>{if(new URL(url).origin!==service.origin)event.preventDefault();});
   if(!testing){
     configureMenu();
+    configureEditing(win,service.origin);
     win.once('ready-to-show',focusWindow);
     app.on('second-instance',focusWindow);
     app.on('activate',focusWindow);

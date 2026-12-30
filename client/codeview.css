@@ -1,0 +1,37 @@
+.folio-code{
+  --fc-width:46px;--fc-key:#8048a3;--fc-str:#126b54;--fc-val:#a55329;
+  --fc-fn:#355aab;--fc-type:#236f81;--fc-note:#6c7974;
+  flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;
+  background:var(--surface);color:var(--text);outline-offset:-3px;
+  font:13px/23px ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
+  font-variant-ligatures:none;tab-size:4;direction:ltr;text-align:left;
+}
+:root[data-theme=dark] .folio-code{
+  --fc-key:#d6a6ed;--fc-str:#86d9b4;--fc-val:#f1b685;
+  --fc-fn:#a0bcff;--fc-type:#82ceda;--fc-note:#9cac9f;
+}
+.folio-code.fc-wide{--fc-width:58px}
+.folio-code.fc-huge{--fc-width:82px}
+.folio-code .fc-sheet{width:max-content;min-width:100%;padding:10px 0}
+.folio-code .fc-line{min-height:23px;padding-right:18px;white-space:pre}
+.folio-code .fc-number{
+  display:inline-block;position:sticky;left:0;z-index:1;vertical-align:top;
+  width:var(--fc-width);height:23px;line-height:23px;margin-right:13px;
+  padding-right:11px;text-align:right;border-right:1px solid var(--line);font-size:12px;
+  color:var(--muted);background:var(--bed);outline-offset:-3px;transform:none;
+}
+.folio-code .fc-number,.folio-code .fc-more{-webkit-user-select:none;user-select:none}
+.folio-code .fc-number::before{content:attr(data-id)}
+.folio-code .fc-text{white-space:pre;-webkit-user-select:text;user-select:text;unicode-bidi:isolate}
+.folio-code .fc-line:hover,.folio-code .fc-line:hover .fc-number{background:var(--hover)}
+.folio-code .fc-line.is-selected,.folio-code .fc-line.is-selected .fc-number{background:var(--mint)}
+.folio-code .fc-number:hover,.folio-code .fc-number[aria-pressed=true]{color:var(--green);font-weight:700;box-shadow:inset 3px 0 var(--green)}
+.folio-code .fc-more{display:block;position:sticky;left:0;width:100%;min-height:32px;color:var(--green);background:var(--bed);font:500 12px/1.5 system-ui,sans-serif;outline-offset:-3px}
+.folio-code .fc-more:hover{background:var(--mint)}
+.folio-code .fc-more::before{content:attr(aria-label)}
+.folio-code .fc-keyword{color:var(--fc-key);font-weight:600}
+.folio-code .fc-string{color:var(--fc-str)}
+.folio-code .fc-value{color:var(--fc-val)}
+.folio-code .fc-type{color:var(--fc-type)}
+.folio-code .fc-function{color:var(--fc-fn)}
+.folio-code .fc-comment{color:var(--fc-note)}
