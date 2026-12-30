@@ -1,0 +1,99 @@
+.logicMap{
+  --lm-mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:hidden;
+  container:logic / inline-size;color:var(--text);background:var(--surface);font-size:13px;line-height:1.5;
+}
+.logicMap .ic{width:15px;height:15px}
+.logicMap button{min-width:0}
+.logicMap :focus-visible{outline-offset:-2px}
+.lm-top,.lm-current>span:first-child,.lm-caption,.lm-link,.lm-call,.lm-more summary{display:flex;align-items:center;gap:7px}
+.lm-top{flex:none;height:39px;padding:0 12px;color:var(--muted);font-size:12px;background:var(--bed);border-bottom:1px solid var(--line);white-space:nowrap}
+.lm-top>.ic,.lm-caption>.ic{color:var(--green)}
+.lm-picker{position:relative;min-width:0;flex:1}
+.lm-picker select{display:block;width:100%;padding:4px 26px 4px 8px;appearance:none;border-radius:7px;text-overflow:ellipsis;font:12px/1.5 var(--lm-mono);color:var(--text)}
+.lm-picker select:hover{border-color:var(--green)}
+.lm-picker>.ic{position:absolute;top:50%;right:7px;transform:translateY(-50%);pointer-events:none}
+.lm-limit{color:var(--warn)}
+.lm-body{flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin}
+
+/* The arrows meet each column at its midpoint. Equally sized margins on
+   the nodes preserve the alignment when the pane is resized. */
+.lm-graph{
+  margin:0;padding:14px 9px;background:var(--bed);
+  background-image:radial-gradient(var(--line) .8px,transparent 1px);background-size:13px 13px;
+  border-bottom:1px solid var(--line);text-align:center;
+}
+.lm-edges{display:block;width:100%;height:22px;fill:var(--green)}
+.lm-wire{fill:none;stroke:var(--green);stroke-width:1.5;stroke-opacity:.75;vector-effect:non-scaling-stroke}
+.lm-row{position:relative;display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+.lm-peer{
+  display:flex;flex-direction:column;align-items:center;margin:0 4px;min-width:0;
+  border-radius:9px;background:var(--surface);border:1px solid var(--dashed);box-shadow:0 1px 3px #15372c08;
+}
+.lm-peer:only-child{justify-self:center;width:min(215px,88%)}
+.lm-peer:focus-within,.lm-peer:hover{border-color:var(--green)}
+.lm-open{width:100%;padding:6px 6px 1px;border-radius:8px;font:600 12.5px/1.55 var(--lm-mono)}
+.lm-open:hover,.lm-link button:hover,.lm-call button:hover{color:var(--green)}
+.logicMap .lm-open:active{transform:none}
+.lm-tip{
+  display:none;position:absolute;z-index:2;inset-inline:4px;padding:8px 11px;border-radius:9px;
+  border:1px solid var(--line);box-shadow:0 4px 14px #0c261e21;pointer-events:none;
+  text-align:left;font:400 12px/1.55 system-ui,sans-serif;overflow-wrap:anywhere;background:var(--surface);color:var(--muted);
+}
+.lm-tip strong{display:block;color:var(--text);margin-bottom:2px;font-family:var(--lm-mono)}
+.lm-in .lm-tip{top:calc(100% + 5px)}
+.lm-out .lm-tip{bottom:calc(100% + 5px)}
+.lm-open:is(:hover,:focus-visible) .lm-tip{display:block}
+.lm-ref,.lm-range{font-size:11.5px;font-weight:500;white-space:nowrap;color:var(--green);font-variant-numeric:tabular-nums}
+.lm-peer .lm-ref{gap:4px;padding:0 5px 3px;min-height:22px;border-radius:5px}
+.lm-ref b{font-weight:500}
+button.lm-ref:hover,.lm-call button:hover,.lm-link button:hover{text-decoration:underline;text-underline-offset:3px}
+.lm-current{
+  display:flex;flex-direction:column;align-items:stretch;gap:3px;margin:0 auto;width:min(90%,356px);
+  padding:9px 13px;border:1.5px solid var(--green);border-radius:10px;text-align:left;
+  background:var(--mint);color:var(--green);box-shadow:0 2px 6px #15372c0d;
+}
+.lm-current:hover{box-shadow:0 0 0 2px var(--dashed)}
+.lm-current bdi{font:650 13.5px/1.5 var(--lm-mono)}
+.lm-current small{margin-left:auto;font-size:11.5px;white-space:nowrap}
+.lm-summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere;font-size:12px;font-weight:400;color:var(--text)}
+.lm-graph figcaption,.lm-empty{font-size:12px;text-align:center;color:var(--muted)}
+.lm-graph figcaption{margin-top:8px}
+.lm-empty{padding:18px}
+
+.lm-caption{padding:9px 13px 5px;font-weight:600;font-size:12.5px}
+.lm-caption span{font-size:12px;font-weight:400;color:var(--muted);margin-left:auto}
+.lm-unit{margin:0 7px;padding:3px 0}
+.lm-unit+.lm-unit{border-top:1px solid var(--line)}
+.lm-def{width:100%;justify-content:flex-start;padding:6px 7px;border-radius:7px;gap:9px;text-align:left}
+.lm-def:hover,.lm-more summary:hover,.lm-link:hover,.lm-call:hover{background:var(--hover)}
+.lm-def[aria-current],.lm-call.lm-hit,.lm-ref.lm-hit{color:var(--green);background:var(--mint)}
+.lm-kind{background:var(--sky);color:var(--blue);padding:2px 5px;border-radius:5px;font-size:11.5px;flex:none;min-width:33px;text-align:center}
+.lm-signature{display:grid;flex:1;min-width:0;gap:2px}
+.lm-signature bdi{font:600 12.5px/1.5 var(--lm-mono)}
+.lm-signature span{color:var(--muted);font-size:12px;font-weight:400}
+.lm-link,.lm-call{margin:0 8px;min-height:27px;border-radius:6px;color:var(--muted);font-size:12px}
+.lm-link{padding-left:7px}
+.lm-link span{flex:none}
+.lm-link button.cut,.lm-call .cut{display:block;min-width:0;text-align:left;font:500 12px/1.65 var(--lm-mono)}
+.lm-link button.cut,.lm-call button.cut{color:var(--text)}
+.lm-link .lm-ref,.lm-call .lm-ref{margin-left:auto;flex:none;padding:2px 7px;min-height:25px}
+.lm-call{display:grid;grid-template-columns:minmax(0,1fr) 16px minmax(0,1fr) auto;padding-left:8px}
+.lm-call .ic{color:var(--green)}
+.lm-unit .lm-call{margin:0 0 2px 20px;border-left:2px solid var(--dashed);border-radius:0 6px 6px 0}
+.lm-more{padding:3px 0}
+.lm-more summary{cursor:pointer;padding:4px 12px;font-size:12px;color:var(--green);list-style:none}
+.lm-more summary::-webkit-details-marker{display:none}
+.lm-more[open] summary .ic{transform:rotate(90deg)}
+.lm-body>.lm-more{border-bottom:1px solid var(--line)}
+@container logic (max-width:365px){
+  .lm-top{padding:0 7px;gap:5px}
+  .lm-top>.ic{display:none}
+  .lm-graph{padding:11px 5px}
+  .lm-peer{margin:0 2px}
+  .lm-open{font-size:12px;padding-inline:4px}
+  .lm-current{padding:8px 9px;width:95%}
+  .lm-current>span:first-child,.lm-def,.lm-call{gap:5px}
+  .lm-unit .lm-call{margin-left:10px}
+  .lm-range,.lm-kind,.lm-peer .lm-ref{font-size:11px}
+}
