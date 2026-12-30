@@ -28,7 +28,9 @@ test('GitHub source allows only public repo roots and text paths',()=>{
 test('GitHub import automatically includes safe implementation files and supports manual reads',async()=>{
   const calls=[];
   const g=githubClient(async(url,opts)=>{
-    assert.equal(opts.redirect,'error');calls.push(url);
+    assert.equal(opts.redirect,'error');
+    if(url==='https://codeload.github.com/test/project/zip/HEAD')return new Response(null,{status:503});
+    calls.push(url);
     if(url.endsWith('/readme'))return new Response('Test README');
     if(url.endsWith('recursive=1'))return json({tree:[{path:'lib/代码.cpp',mode:'100644',type:'blob',size:100},
       {path:'secret.key',mode:'100644',type:'blob',size:1},{path:'linked.md',mode:'120000',type:'blob',size:10}]});

@@ -63,7 +63,10 @@ const toast=text=>{
 async function api(name,data={},signal) {
   if(preview)throw new Error('此处为离线预览。请启动 Folio 后使用模型和仓库功能。');
   let r;
-  try{r=await fetch('/api/'+name,{method:'POST',headers,body:JSON.stringify(data),signal});}
+  const body=name==='repository-zip'?
+    {headers:{...headers,'Content-Type':'application/zip','X-Folio-Name':encodeURIComponent(data.name.slice(0,180).toWellFormed())},body:data}:
+    {headers,body:JSON.stringify(data)};
+  try{r=await fetch('/api/'+name,{method:'POST',...body,signal});}
   catch{throw new Error('本机服务连接已断开，请重新启动 Folio。');}
   const info=await r.json();
   if(!r.ok)throw new Error(info.error || '当前窗口已失效，请返回启动时打开的窗口。');
@@ -141,8 +144,9 @@ function inputArea(){
     <span class="centerIcon">${icon('Git')}</span>
     <div class="row"><input id="github" aria-label="GitHub 仓库地址" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false" value="${esc(address)}">
     <button class="primary" data-act="importRepo">导入仓库 ${icon('ArrowRight')}</button></div>
-    ${clipTools("github")}
-    <p>导入公开仓库，自动查找入口和相关源码。可选文件或逐行讲解。</p>
+    <div class="repoImportTools">${clipTools("github")}
+      <button class="textbtn" data-act="pick-zip" title="选择 GitHub 下载的源码 ZIP，最大 16 MB">${icon('FolderOpen')}导入 ZIP</button></div>
+    <p>粘贴公开仓库链接，或拖入源码 ZIP（≤ 16&nbsp;MB）。</p>
   </div></div>`;
   return `<button id="zone" class="bed" data-act="pick">${$('#folder').innerHTML}
     <span class="dropMain">拖入文件，或<span class="link">点击选择文件</span></span>
@@ -624,6 +628,7 @@ async function load(label,fn,assign){
 }
 async function importFile(file){
   if(!file||controller)return;
+  if(/\.zip$/i.test(file.name))return importRepo(file);
   if(file.type?.startsWith('image/')||/\.(png|jpe?g|webp|heic|heif)$/i.test(file.name))return importPhoto(file);
   mode='file';
   await load('正在本机读取文件…',async()=>{
@@ -643,15 +648,20 @@ async function importFile(file){
     return {kind:'file',title:name,source:body};
   },doc=>{selectedFile=doc;previousFile=null;});
 }
-async function importRepo(){
-  if(busy)return;
+async function importRepo(zip){
+  if(busy||controller)return;
   const url=address.trim();
-  if(!url){showError('请先粘贴一个 GitHub 仓库地址。');$('#github')?.focus();return;}
+  if(!zip&&!url){showError('请先粘贴一个 GitHub 仓库地址。');$('#github')?.focus();return;}
+  if(zip){
+    if(!/\.zip$/i.test(zip.name)){showError('请选择 GitHub 下载的源码 ZIP。');return;}
+    if(zip.size>16*1024*1024){showError('源码 ZIP 超过 16 MB，请改用仓库链接或导入单个文件。');return;}
+    mode='github';
+  }
   const req=repoController=new AbortController();
   try{
-    await load('正在查找入口，读取关联源码…',()=>api('repository',{url},req.signal),data=>{
-      repo=Repo.create(data);address=repo.url;
-    });
+    await load(zip?'正在本机读取源码 ZIP…':'正在读取公开仓库，查找入口和相关源码…',
+      ()=>zip?api('repository-zip',zip,req.signal):api('repository',{url},req.signal),
+      data=>{repo=Repo.create(data);address=repo.url;});
   }finally{if(repoController===req)repoController=null;}
 }
 function outputText(){
@@ -717,6 +727,7 @@ async function runEvent(act,id,shift=false){
       }
       home();break;
     case 'pick':$('#picker').click();break;
+    case 'pick-zip':$('#zip-picker').click();break;
     case 'pick-photo':$('#photo-picker').click();break;
     case 'expand-photo':showPhoto();break;
     case 'zoom-photo':{
@@ -836,6 +847,7 @@ document.addEventListener('change',async e=>{
     if(node.id==='repoMapModule')return await Study.handle('repo-map-jump',node.value);
     if(node.dataset?.include)return await Repo.include(node.dataset.include,node.checked);
     if(node.id==='picker'){const file=node.files[0];node.value='';await importFile(file);}
+    if(node.id==='zip-picker'){const file=node.files[0];node.value='';if(file)await importRepo(file);}
     if(node.id==='photo-picker'){const file=node.files[0];node.value='';await importPhoto(file);}
     if(node.id==='keepPhoto'&&selectedPhoto)selectedPhoto.keepPhoto=node.checked;
     if(node.id==='language'){await preference({language:node.value});if(page==='reader')toast('下次处理将使用'+node.value);}

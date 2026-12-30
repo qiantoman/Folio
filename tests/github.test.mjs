@@ -11,6 +11,8 @@ function fixture(files,{extra=[],truncated=false,serve}={}){
     size:Buffer.byteLength(body),sha:(i+1).toString(16).padStart(40,'0'),url:'https://untrusted.invalid/ignored'}));
   const paths=[],touches=[];
   const http=async(url,options)=>{
+    // Exercise the selective API path when a source bundle is unavailable.
+    if(url==='https://codeload.github.com/example/reader/zip/HEAD')return new Response(null,{status:503});
     touches.push(url);
     assert.equal(options.redirect,'error');
     assert.equal(options.signal.aborted,false);

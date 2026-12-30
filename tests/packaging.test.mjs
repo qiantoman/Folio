@@ -42,6 +42,7 @@ test('Installed files are selected explicitly, PDFs and icons are preserved and 
   assert.equal(config.asar,true);assert.equal(config.publish,null);
   assert.equal(JSON.parse(readFileSync(join(src,'package.json'))).main,'desktop.mjs');
   const staged=readdirSync(src,{recursive:true});
+  for(const lib of ['lib/github-limits.mjs','lib/archive.mjs'])assert(staged.includes(lib));
   assert(staged.includes('clipboard-preload.cjs'));assert(config.files.includes('clipboard-preload.cjs'));
   assert(!staged.some(f=>/accounts\.json|node_modules|\.command|\.test\.mjs|\.folio-workbench|\.env/.test(f)));
   const pdf='client/vendor/pdf';

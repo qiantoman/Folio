@@ -34,8 +34,7 @@ const Study=(()=>{
       '打开文件后，逻辑视图会更新。勾选决定讲解项目和智能阅读的范围。';
     return `<div id="repoWorkspace" class="repoWorkspace inReader inMap ${logic?'logicView':'filesView'}">
       <div class="repoHead">
-        <div class="repoTitle">${icon('Git')}<button class="repoUrl cut" data-act="repo-open" title="${esc(w.url)}">${esc(w.title)} ${icon('ExternalLink')}</button>
-          ${btn('repo-link','Copy','复制仓库地址')}</div>
+        ${Repo.title(w)}
         ${tabs(viewActions,result.view,'study-view')}
       </div>
       <div class="repoLayout mapLayout">

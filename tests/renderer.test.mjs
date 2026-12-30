@@ -12,7 +12,7 @@ function renderer(){
   const nodes=new Map(),uiEvents={},download=[];
   const get=id=>{
     if(!nodes.has(id))nodes.set(id,{value:'',innerHTML:'',dataset:{},append(){},classList:{toggle(){},add(){},remove(){}},
-      focus(){},close(){this.open=false;},showModal(){this.open=true;},addEventListener(){},setAttribute(){}});
+      focus(){},select(){},close(){this.open=false;},showModal(){this.open=true;},addEventListener(){},setAttribute(){}});
     return nodes.get(id);
   };
   const doc={documentElement:{hasAttribute:()=>true,dataset:{}},querySelector:get,querySelectorAll:()=>[],
@@ -208,6 +208,7 @@ async function projectUI(t,files,settings={}){
   const revision='c'.repeat(40);
   const http=async(url,options)=>{
     upstream.push(url);
+    if(url==='https://codeload.github.com/demo/folio/zip/HEAD')return new Response(null,{status:503});
     const github='https://api.github.com/repos/demo/folio/git/';
     if(url===github+'trees/HEAD?recursive=1')return Response.json({tree,sha:revision});
     const file=tree.find(n=>url===github+'blobs/'+n.sha);
@@ -242,6 +243,7 @@ async function projectUI(t,files,settings={}){
   await run("preference({provider:'ollama',model:'local'})");
   await run("runEvent('mode','github')");
   assert.match(get('#content').innerHTML,/粘贴链接/);
+  assert.match(get('#content').innerHTML,/导入 ZIP/);
   uiEvents.input({target:{id:'github',value:' https://github.com/demo/folio.git?ignored=1 '}});
   await run("runEvent('importRepo')");
   assert.match(get('#content').innerHTML,/repoWorkspace/);
@@ -537,4 +539,23 @@ test('A failed route offers manual retry or local reading without an automatic r
   await run("runEvent('study-local')");
   assert.match(get('#content').innerHTML,/本地路线/);
   assert.equal(sent.length,1);
+});
+
+test('Local ZIP titles stay escaped and their handles never enter prompts, links or history',async()=>{
+  const {run,get}=renderer();
+  await run("runEvent('mode','github')");
+  assert.match(get('#content').innerHTML,/data-act="pick-zip"/);
+  run("repo=Repo.create({name:'<img src=x>.zip',local:true,archiveId:'only-in-memory',files:['main.py'],documents:[{path:'main.py',content:'print(5)'}]});home()");
+  assert.match(get('#content').innerHTML,/&lt;img src=x&gt;\.zip/);
+  assert.doesNotMatch(get('#content').innerHTML,/data-act="repo-(open|link)"|only-in-memory|<img src=x>/);
+  await run("runEvent('execute','map')");
+  assert.match(get('#content').innerHTML,/本地 ZIP/);
+  assert.doesNotMatch(get('#content').innerHTML,/repo-link|repo-open/);
+  await run("runEvent('other','route')");
+  assert.equal(run("result.guide.steps[0].path"),'main.py');
+  assert.doesNotMatch(run("JSON.stringify(asDocument(result))"),/archiveId|only-in-memory/);
+  assert.equal(run("const saved=asDocument(result);Repo.restore(saved);saved.workspace.url"),'');
+  await run("runEvent('home');runEvent('repo-reset')");
+  await run("importRepo({name:'large.zip',size:16*1024*1024+1})");
+  assert.match(get('#hint').textContent,/超过 16 MB/);
 });

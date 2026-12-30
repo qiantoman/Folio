@@ -17,7 +17,8 @@ const Repo=(()=>{
     if(!w.files.includes(path))w.files.push(path);
   }
   function create(data){
-    const w={kind:'github',title:data.name,url:'https://github.com/'+data.name,revision:data.revision||'',
+    const w={kind:'github',title:data.name,url:data.local?'':'https://github.com/'+data.name,revision:data.revision||'',
+      archiveId:data.archiveId,local:!!data.local,
       files:[...data.files],docs:new Map(),included:new Set(),warnings:[...(data.warnings||[])],partial:!!data.partial,
       history:!!data.history,path:data.defaultPath||'',tree:true,search:'',expanded:new Set(),focus:0,first:0,end:0};
     for(const file of data.documents||[]){
@@ -42,7 +43,7 @@ const Repo=(()=>{
     try{saved=JSON.parse(r.source);}catch{return;}
     if(saved?.folioRepo!==1||!Array.isArray(saved.parts)||!saved.parts.length)return;
     r.snapshot=saved;
-    r.workspace=create({name:r.title,files:saved.parts.map(p=>p.path),revision:saved.revision,partial:saved.partial,entry:saved.entry,
+    r.workspace=create({name:r.title,local:saved.local,files:saved.parts.map(p=>p.path),revision:saved.revision,partial:saved.partial,entry:saved.entry,
       documents:saved.parts.map(p=>({path:p.path,first:p.start,total:p.total,content:p.text})),history:true});
     if(saved.mode==='lines')mark(r.workspace,saved.parts[0].start,endOf(saved.parts[0]));
   }
@@ -116,6 +117,7 @@ const Repo=(()=>{
     }
     const partial=w.partial||w.files.length>parts.length||parts.some(p=>p.start!==1||endOf(p)<p.total);
     const snapshot={folioRepo:1,mode,revision:w.revision,partial,parts};
+    if(w.local)snapshot.local=true;
     if(mode==='route'&&parts.some(p=>p.path===w.entry))snapshot.entry=w.entry;
     const source=JSON.stringify(snapshot);
     if(source.length>60000)throw Error('代码超出范围，请缩小选段。');
@@ -238,6 +240,12 @@ const Repo=(()=>{
         '<button class="textbtn" data-act="repo-focus"'+off+'>讲解文件</button>'+
         '<button class="primary" data-act="repo-lines"'+off+'>'+message+'</button></div></div></section>';
   }
+  function title(w){
+    if(w.local)return '<div class="repoTitle">'+icon('FolderOpen')+'<span class="cut" title="'+esc(w.title)+'">'+esc(w.title)+'</span><small class="muted">本地 ZIP</small></div>';
+    return '<div class="repoTitle">'+icon('Git')+
+      '<button class="repoUrl cut" data-act="repo-open" title="在浏览器中打开 '+esc(w.url)+'">'+esc(w.title)+' '+icon('ExternalLink')+'</button>'+
+      btn('repo-link','Copy','复制仓库地址')+'</div>';
+  }
   function directory(w){
     return '<aside class="repoSidebar" aria-label="文件目录">'+
       '<div class="fileSearch">'+icon('Search')+'<input id="repoSearch" value="'+esc(w.search)+'" aria-label="查找文件" placeholder="查找文件"></div>'+
@@ -253,9 +261,7 @@ const Repo=(()=>{
     const hasCode=[...w.included].some(path=>!documentation(path));
     const off=running||w.loading||!w.included.size||problem?'disabled':'';
     return '<div id="repoWorkspace" class="repoWorkspace'+(reader?' inReader':'')+'">'+
-      '<div class="repoHead"><div class="repoTitle">'+icon('Git')+
-        '<button class="repoUrl cut" data-act="repo-open" title="在浏览器中打开 '+esc(w.url)+'">'+esc(w.title)+' '+icon('ExternalLink')+'</button>'+
-        btn('repo-link','Copy','复制仓库地址')+'</div>'+
+      '<div class="repoHead">'+title(w)+
         (reader?'<button class="textbtn link" data-act="repo-project" '+off+'>按勾选讲解</button>':
           '<button class="textbtn" data-act="repo-reset">更换仓库</button>')+'</div>'+
       '<div class="repoLayout'+hidden+'">'+(w.tree?directory(w):'')+
@@ -321,7 +327,7 @@ const Repo=(()=>{
     try{
       if(!w.docs.has(path)){
         w.loading=path;refresh(w);
-        const file=await api('file',{url:w.url,path,revision:w.revision});
+        const file=await api('file',{url:w.url,path,revision:w.revision,archiveId:w.archiveId});
         if(file.path!==path||typeof file.content!=='string')throw Error('文件读取失败，请重试。');
         add(w,path,file.content);
       }
@@ -340,8 +346,8 @@ const Repo=(()=>{
     const w=active();if(!w)return;
     const d=docFor(w),n=int(id);
     switch(act){
-      case 'repo-open':return api('open-repo',{url:w.url});
-      case 'repo-link':return copy(w.url);
+      case 'repo-open':return w.url&&api('open-repo',{url:w.url});
+      case 'repo-link':return w.url&&copy(w.url);
       case 'repo-reset':
         if(page==='home'){repo=null;home();$('#github')?.focus();$('#github')?.select();}
         return;
@@ -411,5 +417,5 @@ const Repo=(()=>{
     }
     refresh(w);
   }
-  return {create,restore,plan,workspace,stats,coverage,cite,audit,handle,search,include,reveal,locate,refresh,documentation};
+  return {create,restore,plan,workspace,title,stats,coverage,cite,audit,handle,search,include,reveal,locate,refresh,documentation};
 })();
