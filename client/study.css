@@ -78,3 +78,67 @@
  .repoReader .taskgroup .tab{padding:0 8px}
  .repoReader .taskgroup .target{margin-left:auto}
 }
+
+/* The chapter and execution views share the code pane and navigation. */
+.badge.trace{background:var(--mint);color:var(--green)}
+.repoHead>.row{flex:none}
+.repoHead .followLink{gap:5px}
+.followLink .ic{width:16px;height:16px}
+.routePane .readingModes{min-height:52px;padding:8px 14px;gap:8px;flex-wrap:wrap}
+.readingModes .right{gap:5px;margin-left:auto}
+.readingModes .switcher{flex:none}
+.readingModes .tab{min-height:29px;gap:6px;font-size:13px;white-space:nowrap}
+.readingModes .ic{height:16px;width:16px}
+.readingModes .iconbtn{height:29px;width:29px}
+.traceScroll{overflow-wrap:anywhere}
+.traceControls{margin-bottom:14px}
+.traceScope,.traceForm,.traceStack{display:flex;align-items:center;gap:8px}
+.traceScope{justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:7px}
+.traceScope .textbtn{flex:none;font-size:12px;min-height:24px;gap:4px}
+.traceScope .ic{width:14px;height:14px}
+.traceAnchor,.traceInput{color:var(--muted);font-size:12.5px;line-height:1.65;margin:0 0 8px}
+.traceInput{margin:10px 0 0}
+.traceInput span{color:var(--text);margin-left:5px}
+.traceForm input{flex:1;min-width:0;font-size:13px;padding:8px 10px;background:var(--bed)}
+.traceForm .secondary{flex:none;padding:0 10px;min-height:35px;gap:6px;color:var(--green);font-size:13px}
+.traceForm .ic{height:16px;width:16px}
+.traceScroll .routeProgress{margin-bottom:10px}
+.traceCard .chapterText{margin-top:9px}
+.traceCard h2{margin-top:4px}
+.traceState{margin-top:12px;background:var(--bed);border:1px solid var(--line);padding:10px 12px;border-radius:10px}
+.traceState code,.traceState samp{font:13px/1.6 ui-monospace,"SF Mono",Menlo,monospace}
+.traceStack{flex-wrap:wrap;gap:3px 5px;font-size:12px;color:var(--muted)}
+.traceStack span{margin-right:6px}
+.traceStack .ic{width:13px;height:13px;color:var(--sub)}
+.traceStack code:last-child,.traceVars samp:last-child{color:var(--green);font-weight:600}
+.traceStack+.traceVars{margin-top:9px;border-top:1px solid var(--line);padding-top:7px}
+.traceVars{display:grid;grid-template-columns:fit-content(42%) fit-content(28%) auto minmax(0,1fr);align-items:baseline;gap:4px 10px}
+.traceVars>div{display:contents}
+.traceVars>div>*{min-width:0}
+.traceVars code{color:var(--text)}
+.traceBranches{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin-top:9px;color:var(--muted);font-size:12px}
+.traceBranches button{font-size:12px;color:var(--green);background:var(--mint);padding:5px 8px;border-radius:7px}
+.traceBranches button:hover{background:var(--hover)}
+.traceVars span,.traceVars samp{color:var(--muted);overflow-wrap:anywhere}
+.traceButtons .textbtn{font-size:13px}
+.traceButtons .ic{width:16px;height:16px}
+@media(max-width:960px){
+ .readingModes .switcher .tab{padding:0 9px}
+ .readingModes .right{gap:2px}
+ .traceButtons{padding:8px 11px;gap:5px}
+}
+@media(max-width:650px){
+ .inMap .repoHead>.row{flex:auto;flex-wrap:wrap;justify-content:flex-end}
+ .routePane .readingModes{padding:6px 9px;gap:4px}
+ .readingModes .switcher .tab{padding:0 7px;font-size:12px}
+ .readingModes .right .textbtn{font-size:12px}
+ .traceButtons .textbtn,.traceButtons .primary{gap:4px;font-size:12px}
+ .traceButtons .primary{padding:0 9px}
+ .traceForm .secondary{gap:4px;padding:0 8px}
+ .traceState{padding:8px}
+}
+@container repo (max-width:365px){
+ .repoHead .followLink .ic{display:none}
+ .repoHead>.row{gap:6px}
+ .repoHead .textbtn{font-size:12px}
+}

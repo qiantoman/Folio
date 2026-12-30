@@ -14,13 +14,14 @@ const actions=[
 ];
 const githubActions=[
   ['explain','BookOpen','讲解项目','跟着一次调用读源码'],
-  ['route','NotebookText','智能阅读','生成路线，分章读代码'],
+  ['route','NotebookText','智能阅读','分章阅读或跟随执行'],
   ['map','Network','项目地图','切换文件与逻辑视图']
 ];
 const modes=[['file','FileText','文件'],['photo','Image','照片'],['github','Git','GitHub'],['text','Type','文本']];
 const languages=['简体中文','English','繁體中文','日本語','Español','Français','Deutsch','한국어'];
 const limit=60000;
-const keyFor=id=>actions.find(a=>a[0]===id)||githubActions.find(a=>a[0]===id)||actions[0];
+const traceAction=['trace','CirclePlay','跟随执行'];
+const keyFor=id=>id==='trace'?traceAction:actions.find(a=>a[0]===id)||githubActions.find(a=>a[0]===id)||actions[0];
 const badge=id=>'<span class="badge '+id+'">'+icon(keyFor(id)[1])+'</span>';
 const btn=(act,i,title)=>`<button class="iconbtn" title="${esc(title)}" aria-label="${esc(title)}" data-act="${act}">${icon(i)}</button>`;
 const op=(id,label,active)=>`<option value="${esc(id)}" ${id===active?'selected':''}>${esc(label)}</option>`;
@@ -225,7 +226,7 @@ function markdown(value,snapshot){
 function viewResult(){
   page='reader';paintHeader();
   const r=result,desc=keyFor(r.action)[2],running=!!controller;
-  if(r.workspace&&['route','map'].includes(r.action))return Study.render(r,running);
+  if(r.workspace&&['route','map','trace'].includes(r.action))return Study.render(r,running);
   const photo=r.kind==='photo';
   const content=r.turns.map((t,i)=>(t.question?'<p class="bubble">'+esc(t.question)+'</p>':'')+
     markdown(t.answer,r.snapshot)+(i===0&&r.action==='explain'&&r.snapshot?Repo.audit(r.snapshot,t.answer):'')).join('');
@@ -280,10 +281,10 @@ async function execute(action,doc=pickSource(),question=''){
   if(controller||busy)return;
   if(doc?.kind==='github'&&doc.docs){
     if(doc.loading){toast('请等待文件载入。');return;}
-    if(action==='map'||action==='route')return Study.start(doc,action);
+    if(['map','route','trace'].includes(action))return Study.start(doc,action);
     doc=Repo.plan(doc,'project',prefs.provider);
   }else if(doc?.workspace&&doc.plannedFor&&doc.plannedFor!==prefs.provider){
-    doc=Repo.plan(doc.workspace,doc.scope,prefs.provider);
+    doc={...Repo.plan(doc.workspace,doc.scope,prefs.provider,doc.snapshot),repeat:doc.repeat};
   }
   if(!doc?.source?.trim()){
     if(mode==='github'&&address.trim()){
@@ -311,7 +312,7 @@ async function execute(action,doc=pickSource(),question=''){
     const previous=page==='reader'&&doc.workspace&&result?.workspace===doc.workspace?result:null;
     // Keep a way back to the project while reading individual functions.
     const parent=previous&&(doc.repeat?previous.parent:
-      (['map','route'].includes(previous.action)&&['lines','file'].includes(doc.scope)?previous:previous.parent||previous));
+      (['map','route','trace'].includes(previous.action)&&['lines','file'].includes(doc.scope)?previous:previous.parent||previous));
     result={...asDocument(doc),workspace:doc.workspace,snapshot:doc.snapshot,parent,
       action,language:prefs.language,turns:[],fromHistory:page==='reader'&&!!result?.fromHistory};
   }
@@ -340,7 +341,7 @@ async function execute(action,doc=pickSource(),question=''){
         if(ev.error)throw new Error(ev.error);
         if(ev.piece){
           answer+=ev.piece;
-          if(action!=='route'){
+          if(!['route','trace'].includes(action)){
             const box=$('#answer'),follow=box.scrollHeight-box.scrollTop-box.clientHeight<70;
             $('#generation').hidden=true;$('#stream').append(document.createTextNode(ev.piece));
             if(follow)box.scrollTop=box.scrollHeight;
@@ -356,7 +357,7 @@ async function execute(action,doc=pickSource(),question=''){
   }catch(e){
     if(!completed){
       r.error=controller.signal.aborted?'已停止生成，本次结果未保存。':e.message==='Failed to fetch'?'本机服务已断开。':e.message;
-      r.partial=action==='route'?'':answer;
+      r.partial=['route','trace'].includes(action)?'':answer;
       if(!controller.signal.aborted&&r.provider==='chatgpt'){
         auth=await api('status').catch(()=>auth);
         paintHeader();
@@ -388,7 +389,7 @@ function modelPanel(){
   const canRun=catalog.some(m=>m.id===whichModel);
   const busyAuth=!!auth.waiting;
   const issue=gpt&&!busyAuth&&!preview&&auth.issue;
-  const manual=pendingAction?.action!=='route'&&gpt&&!busyAuth&&!preview&&pendingAction&&!pendingAction.question&&(!enabled||issue||connectMessage);
+  const manual=!['route','trace'].includes(pendingAction?.action)&&gpt&&!busyAuth&&!preview&&pendingAction&&!pendingAction.question&&(!enabled||issue||connectMessage);
   const photo=manual&&pendingAction.doc.kind==='photo';
   const providerTabs=tabs([['chatgpt','Cloud','ChatGPT'],['ollama','Laptop','Ollama']],provider,'provider',busyAuth);
   let content='';
@@ -753,7 +754,8 @@ async function runEvent(act,id,shift=false){
           if(id==='explain')return execute('explain',taskFor(result));
           toast('旧版历史未包含独立源码文件，请在工作台重新导入仓库。');break;
         }
-        return execute(id,result.workspace);
+        if(id==='route'&&result.action==='trace')return;
+        return execute(id==='route'?Study.readingMode(result.workspace):id,result.workspace);
       }
       await execute(id,taskFor(result));break;
     }
@@ -837,7 +839,17 @@ document.addEventListener('click',e=>{
 });
 dialog.addEventListener('cancel',e=>{e.preventDefault();fire('close');});
 document.addEventListener('keydown',e=>{
-  if(e.isComposing||e.key!=='Enter')return;
+  if(e.isComposing)return;
+  if(page==='reader'&&result?.action==='trace'&&result.guide&&!controller&&!dialog.open&&
+    !e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&['ArrowLeft','ArrowRight'].includes(e.key)&&
+    !e.target?.closest?.('input,textarea,select,[contenteditable],.folio-code,.repoSidebar')){
+    const {index,steps}=result.guide,forward=e.key==='ArrowRight';
+    if(forward?index<steps.length-1:index>0){
+      e.preventDefault();fire(forward?'study-next':'study-prev');
+    }
+    return;
+  }
+  if(e.key!=='Enter')return;
   if(e.target.id==='github'){e.preventDefault();fire('importRepo');}
   if(e.target.id==='ask'){e.preventDefault();fire('ask');}
 });
@@ -864,6 +876,7 @@ document.addEventListener('change',async e=>{
 document.addEventListener('input',e=>{
   const n=e.target,value=n.value;
   if(n.id==='repoSearch')Repo.search(value);
+  if(n.id==='traceScenario'&&result?.action==='trace')result.scenario=value;
   if(n.id==='github')address=value;
   if(n.id==='typed'||n.id==='original'){
     if(n.id==='typed')typed=value;else if(!pickSource()?.sample)pickSource().source=value;

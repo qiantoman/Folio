@@ -7,7 +7,7 @@ const Repo=(()=>{
   const last=doc=>doc.first+doc.rows.length-1;
   const docFor=w=>w.docs.get(w.path);
   const endOf=p=>p.start+count(p)-1;
-  const documentation=path=>/(?:^|\/)readme(?:\.|$)|\.(?:mdx?|rst|txt|tex)$/i.test(path);
+  const documentation=path=>/(?:^|\/)readme(?:\.|$)|\.(?:mdx?|markdown|rst|txt|tex)$/i.test(path);
   const label=(a,b)=>a===b?'L'+a:'L'+a+'–'+b;
   const base=path=>path.split('/').at(-1);
   const int=value=>Number.isSafeInteger(Number(value))&&Number(value)>0?Number(value):0;
@@ -60,17 +60,32 @@ const Repo=(()=>{
     doc.anchor=Math.max(0,main-4);
     return doc.anchor;
   }
-  function excerpt(doc,cap){
+  function excerpt(doc,cap,line){
     const rows=doc.rows;
     if(!doc.costs)doc.costs=rows.map(lineCost);
-    let begin=priority(doc),end=begin;
+    let begin=line?line-doc.first:priority(doc),end=begin;
     let used=0;
+    // Reserve space for context before an explicitly selected line.
+    if(line){
+      if(doc.costs[begin]>cap)return null;
+      used=doc.costs[end++];
+      while(begin>0&&used+doc.costs[begin-1]<=cap/2)used+=doc.costs[--begin];
+    }
     while(end<rows.length&&used+doc.costs[end]<=cap)used+=doc.costs[end++];
     while(begin>0&&used+doc.costs[begin-1]<=cap)used+=doc.costs[--begin];
     if(end===begin)return null;
     return {part:range(doc,begin+doc.first,end+doc.first-1),used};
   }
-  function plan(w,mode='project',provider='chatgpt'){
+  function plan(w,mode='project',provider='chatgpt',options={}){
+    const trace=mode==='trace',reading=mode==='route'||trace;
+    const anchor=trace&&options.anchor;
+    if(anchor){
+      const doc=w.docs.get(anchor.path);
+      if(!w.included.has(anchor.path)||!doc||documentation(anchor.path))
+        throw Error('请先在目录中勾选要跟随的源码文件。');
+      if(!Number.isSafeInteger(anchor.line)||!doc.rows[anchor.line-doc.first]?.trim())
+        throw Error('请选择包含代码的行。');
+    }
     let remaining=provider==='ollama'?9400:56800;
     const parts=[],scope=mode;
     if(mode==='lines'){
@@ -83,13 +98,14 @@ const Repo=(()=>{
       if(!part.text.trim())throw Error('只选中了空行。请再选几行代码。');
       parts.push(part);
     }else{
-      const chosen=mode==='file'?[docFor(w)].filter(Boolean):[...w.included].map(p=>w.docs.get(p)).filter(Boolean);
-      if(!chosen.length)throw Error(mode==='route'?'请先在目录中勾选要阅读的源码文件。':'请在目录中勾选要讲解的文件。');
+      let chosen=mode==='file'?[docFor(w)].filter(Boolean):[...w.included].map(p=>w.docs.get(p)).filter(Boolean);
+      if(!chosen.length)throw Error(reading?'请先在目录中勾选要阅读的源码文件。':'请在目录中勾选要讲解的文件。');
       if(chosen.length>24)throw Error('一次最多纳入 24 个文件，请取消部分勾选。');
       if(chosen.every(d=>documentation(d.path))){
-        if(mode==='route')throw Error('目前只勾选了文档。请先在目录中勾选源码文件，再生成阅读路线。');
+        if(reading)throw Error('目前只勾选了文档。请先在目录中勾选源码文件。');
         mode='docs';
       }
+      if(trace)chosen=chosen.filter(d=>!documentation(d.path));
       // Water-fill the budget. Preserve every line of short modules before
       // dividing the remaining room among larger files.
       let open=[...chosen],pool=remaining-chosen.reduce((n,d)=>n+3*d.path.length+100,0);
@@ -98,13 +114,13 @@ const Repo=(()=>{
         const cap=Math.floor(pool/open.length);
         const next=[];
         for(const d of open){
-          const e=excerpt(d,cap);
+          const e=excerpt(d,cap,anchor?.path===d.path?anchor.line:0);
           if(e&&count(e.part)===d.rows.length){completed.set(d.path,e.part);pool-=e.used;}
           else next.push(d);
         }
         if(next.length===open.length){
           for(const d of next){
-            const e=excerpt(d,cap);
+            const e=excerpt(d,cap,anchor?.path===d.path?anchor.line:0);
             if(e)completed.set(d.path,e.part);
           }
           break;
@@ -118,7 +134,9 @@ const Repo=(()=>{
     const partial=w.partial||w.files.length>parts.length||parts.some(p=>p.start!==1||endOf(p)<p.total);
     const snapshot={folioRepo:1,mode,revision:w.revision,partial,parts};
     if(w.local)snapshot.local=true;
-    if(mode==='route'&&parts.some(p=>p.path===w.entry))snapshot.entry=w.entry;
+    if(reading&&parts.some(p=>p.path===w.entry))snapshot.entry=w.entry;
+    if(anchor)snapshot.anchor={path:anchor.path,line:anchor.line};
+    if(trace&&options.scenario?.trim())snapshot.scenario=options.scenario.trim();
     const source=JSON.stringify(snapshot);
     if(source.length>60000)throw Error('代码超出范围，请缩小选段。');
     return {kind:'github',title:w.title,workspace:w,snapshot,source,scope,plannedFor:provider};
@@ -174,10 +192,10 @@ const Repo=(()=>{
     const n=s.parts.reduce((sum,p)=>sum+count(p),0);
     return s.parts.length+' 个文件 · '+fmt(n)+' 行'+(s.parts.some(p=>p.start>1||p.total!==count(p))?' · 含节选':'');
   }
-  function coverage(s,action){
-    const type={project:'项目源码',lines:action==='explain'?'逐行精读':'选中片段',file:'当前文件',docs:'仅文档',route:'路线依据'}[s.mode];
+  function coverage(s,action,local=false){
+    const type={project:'项目源码',lines:action==='explain'?'逐行精读':'选中片段',file:'当前文件',docs:'仅文档',route:'路线依据',trace:'推演依据'}[s.mode];
     return '<details class="repoCoverage"><summary>'+icon('Files')+'<span>'+type+' · '+stats(s)+'</span>'+icon('ChevronDown')+'</summary>'+
-      '<div class="coverageList"><p>本次提供给模型的范围。点击文件可以定位代码。</p>'+
+      '<div class="coverageList"><p>'+(local?'本次仅在本机分析的范围。':'本次提供给模型的范围。')+'点击文件可以定位代码。</p>'+
       s.parts.map((p,i)=>'<button class="rangeLink" data-act="repo-jump" data-id="'+(i+1)+':'+p.start+':'+endOf(p)+'"><span class="cut">'+esc(p.path)+'</span><span>'+
         label(p.start,endOf(p))+' / '+fmt(p.total)+'</span></button>').join('')+'</div></details>';
   }
@@ -251,6 +269,12 @@ const Repo=(()=>{
       '<div class="fileSearch">'+icon('Search')+'<input id="repoSearch" value="'+esc(w.search)+'" aria-label="查找文件" placeholder="查找文件"></div>'+
       '<div class="repoList">'+tree(w)+'</div><div class="repoCount">'+(w.history?'历史选段':('已载入 '+fmt(w.docs.size)+' / '+fmt(w.files.length)))+'</div></aside>';
   }
+  function followButton(w,off){
+    const selected=w.first&&!documentation(w.path);
+    return '<button class="textbtn link followLink" data-act="repo-trace" title="'+
+      (selected?'从选中行所在的函数开始':'在本机跟随程序执行过程阅读')+'" '+off+'>'+icon('CirclePlay')+
+      (selected?'从选段跟随':'跟随执行')+'</button>';
+  }
   function workspace(w,reader=false,running=false){
     if(reader&&result?.action==='map')return Study.mapWorkspace(w,directory,fileBox);
     const hidden=w.tree?'':' noTree';
@@ -262,8 +286,9 @@ const Repo=(()=>{
     const off=running||w.loading||!w.included.size||problem?'disabled':'';
     return '<div id="repoWorkspace" class="repoWorkspace'+(reader?' inReader':'')+'">'+
       '<div class="repoHead">'+title(w)+
+        '<div class="row">'+(!reader||w.first?followButton(w,running||w.loading?'disabled':''):'')+
         (reader?'<button class="textbtn link" data-act="repo-project" '+off+'>按勾选讲解</button>':
-          '<button class="textbtn" data-act="repo-reset">更换仓库</button>')+'</div>'+
+          '<button class="textbtn" data-act="repo-reset">更换仓库</button>')+'</div></div>'+
       '<div class="repoLayout'+hidden+'">'+(w.tree?directory(w):'')+
         fileBox(w,running,reader)+'</div>'+
       '<div class="repoStrip"><span class="cut" title="勾选文件用于讲解和智能阅读，点击文件名可预览">'+
@@ -346,6 +371,7 @@ const Repo=(()=>{
     const w=active();if(!w)return;
     const d=docFor(w),n=int(id);
     switch(act){
+      case 'repo-trace':return Study.start(w,'trace',w.first&&!documentation(w.path)?{anchor:{path:w.path,line:w.first}}:{});
       case 'repo-open':return w.url&&api('open-repo',{url:w.url});
       case 'repo-link':return w.url&&copy(w.url);
       case 'repo-reset':
@@ -417,5 +443,5 @@ const Repo=(()=>{
     }
     refresh(w);
   }
-  return {create,restore,plan,workspace,title,stats,coverage,cite,audit,handle,search,include,reveal,locate,refresh,documentation};
+  return {create,restore,plan,followButton,workspace,title,stats,coverage,cite,audit,handle,search,include,reveal,locate,refresh,documentation};
 })();

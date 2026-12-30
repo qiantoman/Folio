@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {deflateRawSync} from 'node:zlib';
 
 const read=name=>readFileSync(new URL('../client/'+name,import.meta.url),'utf8');
-const source=['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','logicmap.js','study.js','main.js'].map(read).join('\n');
+const source=['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','main.js'].map(read).join('\n');
 function renderer(){
   const nodes=new Map(),uiEvents={},download=[];
   const get=id=>{
@@ -218,9 +218,10 @@ async function projectUI(t,files,settings={}){
     if(url.endsWith('/api/chat')){
       const {messages}=JSON.parse(options.body);sent.push(messages);
       const lineMode=messages[0].content.includes('逐行精读');
-      const route=messages[0].content.includes('"steps"');
-      if(route&&settings.failRoute)return Response.json({error:'模型不可用'},{status:503});
-      const answer=route?settings.routeAnswer:lineMode?'选段中的返回语句 [[F1:3]]':'先调用 [[F1:2]]，再转入 [[F2:2-3]]，最后 [[F3:2]]。错误引用 [[F1:3999]]。<img src=x>';
+      const trace=messages[0].content.includes('"stack"');
+      const route=!trace&&messages[0].content.includes('"steps"');
+      if((route&&settings.failRoute)||(trace&&settings.failTrace))return Response.json({error:'模型不可用'},{status:503});
+      const answer=trace?settings.traceAnswer:route?settings.routeAnswer:lineMode?'选段中的返回语句 [[F1:3]]':'先调用 [[F1:2]]，再转入 [[F2:2-3]]，最后 [[F3:2]]。错误引用 [[F1:3999]]。<img src=x>';
       return new Response(JSON.stringify({message:{content:answer},done:true})+'\n');
     }
     throw Error('Unexpected endpoint '+url);
@@ -238,7 +239,7 @@ async function projectUI(t,files,settings={}){
   live.document.documentElement.hasAttribute=()=>false;
   const html=await (await fetch(server.origin)).text();
   const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
-  assert.deepEqual(scripts,['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','logicmap.js','study.js','main.js']);
+  assert.deepEqual(scripts,['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','main.js']);
   await run(scripts.map(read).join('\n'));
   await run("preference({provider:'ollama',model:'local'})");
   await run("runEvent('mode','github')");
@@ -360,6 +361,10 @@ test('Budgeted source excerpts are contiguous, correctly numbered and limited, i
     const request=prepare({...doc,action:'explain',language:'简体中文',provider,model:'local'});
     assert.match(request.messages[0].content,/3701 \| def main/);
     if(provider==='ollama')assert(Buffer.byteLength(request.rules+request.messages[0].content)/2+1800<8192);
+    const anchored=run(`Repo.plan(w,'trace','${provider}',{anchor:{path:'main.py',line:420}})`);
+    const trace=prepare({...anchored,action:'trace',language:'简体中文',provider,model:'local'});
+    assert.match(trace.messages[0].content,/420 \|     call\("行420"\)/);
+    assert.doesNotMatch(trace.messages[0].content,/3701 \| def main/);
   }
   assert.throws(()=>run("w.first=1;w.end=41;Repo.plan(w,'lines')"),/最多逐行/);
   assert.throws(()=>manualPrompt({action:'explain',kind:'github',title:'demo/source',language:'English',
@@ -425,6 +430,154 @@ const routeAnswer=JSON.stringify({steps:[
   {file:'F1',start:1,end:99,title:'行号越界',goal:'?',explanation:'!'},
   {file:'F3',start:1,end:2,title:'看返回值',goal:'如何计算？',explanation:'乘以 73。'}
 ]});
+
+const traceAnswer=JSON.stringify({input:'process(7)',steps:[
+  {kind:'entry',file:'F2',start:2,end:2,title:'进入 process',explanation:'绑定实参。<img src=x>',
+    stack:['process'],changes:[{name:'x',before:'未绑定',after:'7'}]},
+  {kind:'call',file:'F2',start:3,end:3,title:'准备调用 scale',explanation:'7 加 5 得到 12。',stack:['process'],changes:[]},
+  {kind:'enter',file:'F3',start:1,end:1,title:'进入 scale',explanation:'接收参数 12。',
+    stack:['process','scale'],changes:[{name:'x',before:'未绑定',after:'12'}]},
+  {kind:'return',file:'F3',start:2,end:2,title:'计算乘积',explanation:'12 × 73 = 876。',stack:['process','scale'],changes:[]},
+  {kind:'resume',file:'F2',start:3,end:3,title:'恢复调用位置',explanation:'返回值为 876。',stack:['process'],changes:[]}
+]});
+
+test('Following execution starts locally even with a model, steps into calls and follows returns',async t=>{
+  const {run,get,sent,requests,copied}=await projectUI(t,project);
+  const page=get('#content');
+  assert.match(page.innerHTML,/data-act="repo-trace"/);
+  await run("runEvent('repo-trace')");
+  assert.equal(run('result.action'),'trace');
+  assert.equal(run('result.guide.index'),0);
+  assert.match(page.innerHTML,/章节阅读[\s\S]*跟随执行/);
+  assert.match(page.innerHTML,/未运行/);
+  assert.equal(run('repo.path'),'main.py');
+  assert.equal(run('repo.first'),2);
+  await run("runEvent('study-next')");
+  assert.equal(run('result.guide.index'),1);
+  await run("runEvent('study-prev')");
+  assert.equal(run('result.guide.index'),0);
+
+  const call=run("result.guide.steps.findIndex(s=>s.kind==='call'&&s.path==='stage.py')");
+  assert(call>0);
+  await run(`runEvent('study-step','${call}')`);
+  assert.equal(run('repo.path'),'stage.py');
+  assert.equal(run('repo.first'),3);
+  await run("runEvent('study-next')");
+  assert.equal(run('repo.path'),'core.py');
+  assert.equal(run('result.guide.steps[result.guide.index].stack.at(-1)'),'scale');
+  await run("runEvent('study-out')");
+  const resumed=run('result.guide.index');
+  assert.equal(run('result.guide.steps[result.guide.index].kind'),'resume');
+  assert.equal(run('repo.path'),'stage.py');
+  assert.equal(run('repo.first'),3);
+  await run(`runEvent('study-step','${call}')`);
+  await run("runEvent('study-over')");
+  assert.equal(run('result.guide.index'),resumed);
+  await run("runEvent('copy')");
+  assert.equal(copied.at(-1),run('outputText()'));
+  assert.match(copied.at(-1),/876/);
+  assert.match(copied.at(-1),/core\.py#L2/);
+  assert.doesNotMatch(copied.at(-1),/MISLEADING_DOC|folioRepo/);
+  assert.equal(sent.length,0);
+  assert(!requests.some(([path])=>['/api/run','/api/reading-progress'].includes(path)));
+});
+
+test('Chapter and execution cursors survive mode changes, a map visit, and a line explanation',async t=>{
+  const {run,sent}=await projectUI(t,project,{routeAnswer,traceAnswer});
+  await run("runEvent('execute','route')");
+  await run("runEvent('study-next')");
+  assert.equal(run('result.guide.index'),1);
+  await run("runEvent('study-mode','trace')");
+  assert.equal(run('result.action'),'trace');
+  await run("runEvent('study-step','2')");
+  const file=run('repo.path'),line=run('repo.first');
+  assert.equal(run('result.guide.index'),2);
+  await run("runEvent('study-mode','route')");
+  assert.equal(run('result.action'),'route');
+  assert.equal(run('result.guide.index'),1);
+  assert(run('result.guide.done.has(0)'));
+  await run("runEvent('study-mode','trace')");
+  assert.equal(run('result.guide.index'),2);
+  await run("runEvent('other','map')");
+  await run("runEvent('repo-map-jump','0:1:1')");
+  await run("runEvent('other','route')");
+  assert.equal(run('result.action'),'trace');
+  assert.equal(run('result.guide.index'),2);
+  assert.equal(run('repo.path'),file);assert.equal(run('repo.first'),line);
+  assert.equal(sent.length,1);
+  await run("runEvent('repo-lines')");
+  assert.equal(run('result.action'),'explain');
+  assert.match(sent[1][0].content,/逐行精读/);
+  await run("runEvent('back')");
+  assert.equal(run('result.action'),'trace');
+  assert.equal(run('result.guide.index'),2);
+  assert.equal(run('repo.path'),file);assert.equal(run('repo.first'),line);
+  assert.equal(sent.length,2);
+});
+
+test('A selected line anchors its enclosing function. Only explicit simulation sends the scenario and saves a cursor',async t=>{
+  const {run,get,uiEvents,sent,requests,copied}=await projectUI(t,project,{traceAnswer});
+  const page=get('#content');
+  await uiEvents.change({target:{dataset:{include:'README.md'},checked:true}});
+  assert(run("repo.included.has('README.md')"));
+  await run("runEvent('repo-file','stage.py')");
+  await run("runEvent('repo-line','3')");
+  await run("runEvent('repo-trace')");
+  assert.equal(run('result.guide.steps[0].stack.at(-1)'),'process');
+  assert.equal(run('repo.path'),'stage.py');assert.equal(run('repo.first'),2);
+  assert.match(page.innerHTML,/id="traceScenario"/);
+  const scenario='用 7 调用 process <script>alert(1)</script>';
+  const target=get('#traceScenario');
+  target.id='traceScenario';target.value=scenario;
+  uiEvents.input({target});
+  assert.equal(run('result.scenario'),scenario);
+  await run("runEvent('study-next')");
+  assert.match(page.innerHTML,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.equal(sent.length,0);
+  await run("runEvent('study-simulate')");
+  assert.equal(sent.length,1);
+  const [system,user]=sent[0];
+  assert.match(system.content,/"stack"/);
+  assert(!system.content.includes(scenario));
+  assert(user.content.includes(scenario));
+  assert.doesNotMatch(user.content,/MISLEADING_DOC|notes\.txt/);
+  const task=requests.find(([url])=>url==='/api/run')[1],snapshot=JSON.parse(task.source);
+  assert.equal(task.action,'trace');assert.equal(snapshot.mode,'trace');
+  assert.deepEqual(snapshot.anchor,{path:'stage.py',line:3});
+  assert.equal(snapshot.scenario,scenario);
+  assert(!snapshot.parts.some(part=>part.path==='README.md'));
+  assert.match(page.innerHTML,/进入 process/);
+  assert.match(page.innerHTML,/&lt;img src=x&gt;/);
+  assert.doesNotMatch(page.innerHTML,/<img src=x>|<script>|"steps"|folioRepo/);
+  const id=run('result.id');assert.ok(id);
+  await run("runEvent('study-step','3')");
+  assert.equal(run('repo.path'),'core.py');assert.equal(run('repo.first'),2);
+  assert.deepEqual(requests.filter(([url])=>url==='/api/reading-progress').at(-1)[1],{id,index:3,done:[]});
+  await run("runEvent('history')");
+  await run(`runEvent('record','${id}')`);
+  assert.equal(run('result.workspace.history'),true);
+  assert.equal(run('result.workspace.path'),'core.py');
+  assert.equal(run('result.workspace.first'),2);
+  assert.equal(run('result.guide.index'),3);
+  assert.match(page.innerHTML,/计算乘积/);
+  assert.doesNotMatch(page.innerHTML,/<img src=x>|<script>|"steps"|folioRepo/);
+  await run("runEvent('copy')");
+  assert.match(copied.at(-1),/计算乘积/);
+  assert.match(copied.at(-1),/876/);
+  assert.equal(sent.length,1);
+});
+
+test('An unusable simulation falls back to the local walkthrough without retrying',async t=>{
+  const bad=JSON.stringify({input:'bad',steps:[{file:'F999',start:1,end:1,title:'幻觉步骤',explanation:'不存在'}]});
+  const {run,get,sent}=await projectUI(t,project,{traceAnswer:bad});
+  await run("runEvent('repo-trace')");
+  await run("runEvent('study-simulate')");
+  assert.match(get('#content').innerHTML,/模型未返回可定位的步骤/);
+  assert.doesNotMatch(get('#content').innerHTML,/幻觉步骤/);
+  assert.match(run('outputText()'),/876/);
+  await run("runEvent('study-next')");
+  assert.equal(sent.length,1);
+});
 
 test('GitHub actions are exclusive, file and logic views follow the same source without AI',async t=>{
   const {get,run,uiEvents,requests,sent,upstream}=await projectUI(t,project);
@@ -558,4 +711,75 @@ test('Local ZIP titles stay escaped and their handles never enter prompts, links
   await run("runEvent('home');runEvent('repo-reset')");
   await run("importRepo({name:'large.zip',size:16*1024*1024+1})");
   assert.match(get('#hint').textContent,/超过 16 MB/);
+});
+
+test('Walkthrough arrow shortcuts leave the scenario editor alone. Replay stays local',async t=>{
+  const {run,uiEvents,sent}=await projectUI(t,project);
+  await run("runEvent('repo-trace')");
+  let prevented=0;
+  const arrow=(key,inEditor=false)=>uiEvents.keydown({key,target:{closest:()=>inEditor},
+    preventDefault(){prevented++;}});
+  arrow('ArrowRight');
+  assert.equal(run('result.guide.index'),1);
+  arrow('ArrowLeft',true);
+  assert.equal(run('result.guide.index'),1);
+  arrow('ArrowLeft');
+  arrow('ArrowLeft');
+  assert.equal(run('result.guide.index'),0);
+  assert.equal(prevented,2);
+  await run("runEvent('study-step',String(result.guide.steps.length-1))");
+  assert.equal(run('result.guide.steps[result.guide.index].kind'),'output');
+  await run("runEvent('study-step','0')");
+  assert.equal(run('repo.path'),'main.py');
+  assert.equal(sent.length,0);
+});
+
+test('Failed AI simulations keep the draft, allow a local restart and never retry automatically',async t=>{
+  const {run,get,sent,uiEvents,requests}=await projectUI(t,project,{failTrace:true});
+  await run("runEvent('repo-trace')");
+  uiEvents.input({target:{id:'traceScenario',value:'输入七'}});
+  await run("runEvent('study-simulate')");
+  assert.match(get('#content').innerHTML,/暂时无法推演/);
+  assert.equal(run('result.partial'),'');
+  await run("runEvent('study-local')");
+  assert.equal(run('result.local'),true);
+  assert.match(get('#content').innerHTML,/value="输入七"/);
+  assert.match(run('outputText()'),/876/);
+  assert.equal(sent.length,1);
+  assert.equal(requests.some(([url])=>url==='/api/reading-progress'),false);
+});
+
+test('A local walk refuses unchecked anchors and documentation-only input, and can return to the entry',async t=>{
+  const {run,sent}=await projectUI(t,project);
+  await run("runEvent('repo-only')");
+  await run("runEvent('repo-file','stage.py')");
+  await run("runEvent('repo-line','3')");
+  await assert.rejects(run("runEvent('repo-trace')"),/勾选/);
+  await run("runEvent('repo-loaded')");
+  await run("runEvent('repo-trace')");
+  assert.equal(run('repo.path'),'stage.py');
+  await run("runEvent('study-entry')");
+  assert.equal(run('repo.path'),'main.py');
+  assert.equal(run('result.snapshot.anchor'),undefined);
+  await run("runEvent('repo-file','README.md')");
+  await run("runEvent('repo-only')");
+  await assert.rejects(run("runEvent('study-entry')"),/只勾选了文档/);
+  assert.equal(sent.length,0);
+});
+
+test('Uncertain branches offer an editable assumption without sending a model request',async t=>{
+  const {run,get,sent,uiEvents}=await projectUI(t,{'main.py':'if flag:\n    print(4)\nelse:\n    print(0)'});
+  await run("runEvent('repo-trace')");
+  await run("runEvent('study-next')");
+  assert.match(get('#content').innerHTML,/假设条件不成立/);
+  const field=get('#traceScenario');
+  field.id='traceScenario';field.value='初次使用。';
+  uiEvents.input({target:field});
+  await run("runEvent('study-assume','yes')");
+  assert.match(field.value,/初次使用。.*main\.py 第 1 行的条件成立/);
+  await run("runEvent('study-assume','no')");
+  assert.match(field.value,/条件不成立/);
+  assert(!field.value.includes('条件成立'));
+  assert.equal(run('result.scenario'),field.value);
+  assert.equal(sent.length,0);
 });
