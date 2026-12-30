@@ -193,7 +193,7 @@ globalThis.folioPptx=(()=>{
     return lines.join('\n').trim();
   }
 
-  return async function folioPptx(file){
+  return async function folioPptx(file,{project=false}={}){
     try{
       check(file?.size<=maxInput,'PPTX 超过 20 MB，请拆分后导入。');
       const buffer=await file.arrayBuffer();
@@ -217,6 +217,7 @@ globalThis.folioPptx=(()=>{
         check(length<=1500000,large);
         pages.push(text);notes.push(note);
       }
+      if(project)return {pages,notes,order:[...seen]};
       check(pages.some(Boolean),'没有读到幻灯片正文。纯图片演示文稿暂不支持文字提取。');
       return {pages,notes};
     }catch(error){

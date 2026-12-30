@@ -1,0 +1,48 @@
+/* Study notes, scoped to the lesson answer. Tablet and phone panes keep the
+   same font size. Long displays and comparison tables scroll independently. */
+.studyNotes{line-height:1.78;overflow-wrap:anywhere;min-width:0;max-width:100%}
+.studyNotes>:first-child{margin-top:0}
+.studyNotes>:last-child{margin-bottom:0}
+.result .studyNotes p{margin-bottom:10px;white-space:normal}
+.result .studyNotes h2{font-size:18px;font-weight:680;line-height:1.5;margin:24px 0 10px;letter-spacing:-.15px}
+.result .studyNotes h2:not(:first-child){padding-top:19px;border-top:1px solid var(--line)}
+.result .studyNotes h2:first-child{margin-top:0;font-size:20px}
+.result .studyNotes h3{margin:18px 0 7px;font-size:15.5px;color:var(--green)}
+.studyNotes strong{font-weight:670}
+.studyNotes ul,.studyNotes ol{padding-left:1.5em;margin:9px 0 15px}
+.studyNotes li{padding-left:.15em;margin:5px 0}
+.studyNotes li::marker{color:var(--green);font-weight:640;font-variant-numeric:tabular-nums}
+.studyNotes li ul,.studyNotes li ol{margin:4px 0 7px}
+.studyNotes hr{border:0;border-top:1px solid var(--line);margin:20px 0}
+.result .studyNotes blockquote{margin:12px 0 16px;padding:11px 15px;border-radius:0 9px 9px 0;background:color-mix(in srgb,var(--mint) 65%,var(--surface));border-left:3px solid var(--green);font-size:14.5px;color:var(--text)}
+.studyNotes blockquote strong{color:var(--green)}
+.result .studyNotes .noteCaution{border-color:var(--orange);background:color-mix(in srgb,var(--sun) 65%,var(--surface))}
+.studyNotes .noteCaution strong{color:var(--warn)}
+.studyNotes .pageRef{white-space:nowrap;margin-inline:3px;vertical-align:1px}
+.studyNotes .noteTable{max-width:100%;overflow:auto;border-radius:10px;border:1px solid var(--line);margin:13px 0 17px}
+.noteTable:focus-visible,.noteEquation:focus-visible{outline:2px solid var(--green);outline-offset:2px}
+.noteTable table{width:100%;border-spacing:0;font-size:14px;line-height:1.58;font-variant-numeric:tabular-nums}
+.noteTable th,.noteTable td{min-width:5.8em;padding:9px 12px;vertical-align:middle;text-wrap:pretty}
+.noteTable th{background:var(--hover);font-weight:630}
+.noteTable th+th,.noteTable td+td{border-left:1px solid var(--line)}
+.noteTable td{border-top:1px solid var(--line)}
+.noteTable tbody tr:nth-child(even){background:var(--bed)}
+.noteTable tbody tr:hover{background:color-mix(in srgb,var(--mint) 45%,var(--surface))}
+.noteTable .notes-right{text-align:right}
+.noteTable .notes-center{text-align:center}
+.noteTable .notes-left{text-align:left}
+.studyNotes math{font-family:"Cambria Math","STIX Two Math","STIXTwoMath-Regular","Latin Modern Math","Noto Sans Math",math;font-weight:normal;font-style:normal;line-height:normal;letter-spacing:normal;word-wrap:normal;direction:ltr;text-indent:0}
+.studyNotes math *{border-color:currentColor}
+.studyNotes math .tml-left{text-align:left;padding-left:0}
+.studyNotes math .tml-right{text-align:right;padding-right:0}
+.studyNotes math .tml-jot mtd{padding-block:.32em}
+.studyNotes math :is(.tml-sml-pad,.tml-med-pad,.tml-lrg-pad){padding-left:.07em}
+.studyNotes .noteInline{display:inline-block;max-width:100%;overflow:auto;vertical-align:middle;line-height:1.25;font-size:1.08em;padding:.08em .06em}
+.studyNotes .noteEquation{display:block;text-align:center;overflow:auto;font-size:1.21em;max-width:100%;padding:15px 14px;background:var(--bed);border:1px solid var(--line);border-radius:10px;margin:12px 0}
+.studyNotes .noteEquation math{display:block math;width:max-content;margin:auto}
+.studyNotes .noteTex{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:550px){
+ .result .studyNotes h2:first-child{font-size:18px}
+ .studyNotes .noteEquation{font-size:1.12em;padding:12px 10px}
+ .noteTable td,.noteTable th{padding:7px 9px}
+}

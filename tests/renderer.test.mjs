@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {deflateRawSync} from 'node:zlib';
 
 const read=name=>readFileSync(new URL('../client/'+name,import.meta.url),'utf8');
-const source=['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','deck.js','skills.js','main.js'].map(read).join('\n');
+const source=['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','temml.min.js','notes.js','lesson.js','viewer.js','deck.js','skills.js','main.js'].map(read).join('\n');
 function renderer(){
   const nodes=new Map(),uiEvents={},download=[];
   const get=id=>{
@@ -15,7 +15,7 @@ function renderer(){
       focus(){},select(){},close(){this.open=false;},showModal(){this.open=true;},addEventListener(){},setAttribute(){}});
     return nodes.get(id);
   };
-  const doc={documentElement:{hasAttribute:()=>true,dataset:{}},querySelector:get,querySelectorAll:()=>[],
+  const doc={compatMode:'CSS1Compat',documentElement:{hasAttribute:()=>true,dataset:{}},querySelector:get,querySelectorAll:()=>[],
     addEventListener(type,fn){uiEvents[type]=fn;},createTextNode:s=>s,body:{appendChild(){}},
     createElement:()=>({click(){download.push(this.download);},remove(){}})};
   const context=vm.createContext({document:doc,location:{protocol:'file:'},setTimeout:()=>0,clearTimeout(){},
@@ -239,7 +239,7 @@ async function projectUI(t,files,settings={}){
   live.document.documentElement.hasAttribute=()=>false;
   const html=await (await fetch(server.origin)).text();
   const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
-  assert.deepEqual(scripts,['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','deck.js','skills.js','main.js']);
+  assert.deepEqual(scripts,['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','temml.min.js','notes.js','lesson.js','viewer.js','deck.js','skills.js','main.js']);
   await run(scripts.map(read).join('\n'));
   await run("preference({provider:'ollama',model:'local'})");
   await run("runEvent('mode','github')");
@@ -961,4 +961,62 @@ test('Invalid, empty or oversized selections block requests until the range is c
   await run("importFile(new File(['普通文件'], '文件.txt'))");
   assert.match(get('#content').innerHTML,/data-id="summary"/);
   assert.doesNotMatch(get('#content').innerHTML,/data-id="slides"/);
+});
+
+test('Select image pages independently, reject images outside the range and limit attachments to six',async()=>{
+  const {get,run,uiEvents}=renderer();
+  const range=(id,value)=>uiEvents.input({target:{id,value}});
+  const attach=checked=>uiEvents.change({target:{id:'deckImages',checked}});
+  await run("selectedFile=Deck.create('插图.pptx',{pages:Array.from({length:40},(_,i)=>'第'+(i+1)+'张'),view:{kind:'pptx'}});home()");
+  assert.match(get('#content').innerHTML,/给 AI 附上原图/);
+  assert.equal(run('selectedFile.imagePages.length'),0);
+  await attach(true);
+  assert.match(get('#deckInfo').innerHTML,/最多附 6/);
+  range('deckImageRange','8, 17, 29');
+  assert.equal(run('selectedFile.imagePages.join()'),'8,17,29');
+  assert.match(run('selectedFile.source'),/第40张/);
+  range('deckRange','1-21');
+  assert.match(get('#deckInfo').innerHTML,/需在处理范围内/);
+  assert.equal(run('selectedFile.imagePages.length'),0);
+  range('deckImageRange','2-4');
+  assert.equal(run('selectedFile.imagePages.join()'),'2,3,4');
+  await attach(false);
+  assert.equal(run('selectedFile.imagePages.length'),0);
+  assert.doesNotMatch(run("JSON.stringify(asDocument(selectedFile))"),/view|deck|imagePages|imageRange/);
+});
+
+test('Original slides are navigable and visual explanations stay tied to the requested page',async()=>{
+  const {run,get}=renderer();
+  await run("runEvent('deck-example')");
+  await run("runEvent('deck-next')");
+  await run("runEvent('deck-visual')");
+  assert.equal(run('result.study'),'visual');
+  assert.equal(run('result.slideView.current'),2);
+  assert.equal(run('result.turns[0].answer===Lesson.visual(2)'),true);
+  assert.match(get('#content').innerHTML,/class="projected"/);
+  assert.match(get('#content').innerHTML,/data-thumbnail="2"/);
+  await run("runEvent('deck-text')");
+  assert.doesNotMatch(get('#deckReaderPage').innerHTML,/class="projected"/);
+  await run("runEvent('deck-original')");
+  assert.match(get('#deckReaderPage').innerHTML,/class="projected"/);
+  await run("runEvent('deck-jump','3')");
+  await run("runEvent('deck-visual')");
+  assert.equal(run('result.slideView.current'),3);
+  assert.equal(run('result.turns[0].answer===Lesson.visual(3)'),true);
+  await run("runEvent('other','slides')");
+  assert.match(get('#content').innerHTML,/<math\b/);
+  assert.match(get('#content').innerHTML,/<table\b/);
+  assert.doesNotMatch(run('outputText()'),/<math|<table/);
+  assert.equal(run('result.imagePages.length'),0);
+});
+
+test('Only requested pages are rasterized for attachments, failed rendering never falls back to silent text-only',async()=>{
+  const {run}=renderer();
+  await run("globalThis.seen=[];globalThis.view={get:async n=>{seen.push(n);return {toDataURL:()=>'data:image/jpeg;base64,TEST'+n}}}");
+  await run("SlideViewer.attachments(view,[2,5],new AbortController().signal)");
+  assert.equal(run("seen.join()"),'2,5');
+  await assert.rejects(run("SlideViewer.attachments(view,[1,2,3,4,5,6,7],new AbortController().signal)"),/1 到 6/);
+  await assert.rejects(run("SlideViewer.attachments({get:()=>{throw Error('image unavailable')}},[1],new AbortController().signal)"),/image unavailable/);
+  await assert.rejects(run("let ac=new AbortController();ac.abort();SlideViewer.attachments(view,[1],ac.signal)"),/abort/i);
+  assert.equal(run("seen.join()"),'2,5');
 });

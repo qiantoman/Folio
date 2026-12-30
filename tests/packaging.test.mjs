@@ -59,7 +59,7 @@ test('Installed files are selected explicitly, PDFs and icons are preserved and 
   const {start}=await import(pathToFileURL(join(src,'lib/app.mjs')));
   const s=await start({dir:join(dir,'data'),http:async()=>{throw Error('offline');}});
   try{
-    for(const item of ['/','/main.js','/clipboard.js','/clipboard.css','/codeview.js','/codeview.css','/repository.js','/repository.css','/structure.js','/reading.js','/trace.js','/walk.js','/follow.js','/logicmap.js','/study.js','/logicmap.css','/study.css','/pptx.js','/deck.js','/deck.css','/skills.js','/skills.css','/vendor/pdf/pdf.worker.min.mjs']){
+    for(const item of ['/','/main.js','/clipboard.js','/clipboard.css','/codeview.js','/codeview.css','/repository.js','/repository.css','/structure.js','/reading.js','/trace.js','/walk.js','/follow.js','/logicmap.js','/study.js','/logicmap.css','/study.css','/pptx.js','/deck.js','/temml.min.js','/notes.js','/notes.css','/lesson.js','/viewer.js','/projector.mjs','/vendor/pptx/emf-converter.js','/vendor/pptx/font-fallbacks.js','/vendor/pptx/main.wasm','/vendor/pptx/pptx-renderer.js','/vendor/pptx/utils.js','/vendor/pptx/wasm-compat.js','/vendor/pptx/wmf-converter.js','/vendor/pptx/zip.js','/deck.css','/skills.js','/skills.css','/vendor/pdf/pdf.worker.min.mjs']){
       const r=await fetch(s.origin+item);assert(r.ok);await r.arrayBuffer();
     }
     const status=await fetch(s.origin+'/api/status',{method:'POST',headers:{origin:s.origin,'Content-Type':'application/json',

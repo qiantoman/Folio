@@ -114,3 +114,52 @@ test('File size, encrypted parts, forged output sizes, XML expansion and checksu
   }
   await assert.rejects(decode(archive([...single,[page,slide(para('a'.repeat(1500001)))]])),/内容太多/);
 });
+
+test('Projection accepts image-only presentations, while transcript-only imports still reject them',async()=>{
+  const file=archive([...single,[page,slide('<p:pic/>')]]);
+  assert.deepEqual(structuredClone(await env.folioPptx(file,{project:true})),{order:[page],pages:[''],notes:['']});
+  await assert.rejects(decode(file),/没有读到幻灯片正文/);
+});
+
+test('The bundled PowerPoint projector actually draws the native fraction inside a14:m',async()=>{
+  const {openDeck}=await import('../client/projector.mjs');
+  const wasm=readFileSync(new URL('../client/vendor/pptx/main.wasm',import.meta.url));
+  const pres=deck(['rId9']);
+  pres[1]=pres[1].replaceAll('link:','r:').replace('xmlns:link','xmlns:r').replace('</p:presentation>','<p:sldSz cx="9144000" cy="6858000"/></p:presentation>');
+  const shape=`<p:sp><p:nvSpPr><p:cNvPr id="4" name="Formula"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>
+    <p:spPr><a:xfrm><a:off x="548640" y="100000"/><a:ext cx="4389120" cy="1280160"/></a:xfrm>
+    <a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr>
+    <p:txBody><a:bodyPr/><a:lstStyle/><a:p>
+    <a14:m xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
+    <m:oMath><m:r><m:t>μ = </m:t></m:r><m:f><m:num><m:r><m:t>l + r</m:t></m:r></m:num>
+    <m:den><m:r><m:t>2</m:t></m:r></m:den></m:f></m:oMath></a14:m>
+    </a:p></p:txBody></p:sp>`;
+  const original=slide(shape);
+  const file=archive([pres,links([['rId9','slides/slide1.xml']]),[page,original]]);
+  const parsed=await env.folioPptx(file,{project:true});
+  assert.match(parsed.pages[0],/μ = \(l \+ r\)\/\(2\)/);
+  const draw=await openDeck(file,parsed.order,wasm);
+  const svg=draw(1);
+  assert.match(svg,/<text [^>]*>l \+ r<\/text>/);
+  assert.match(svg,/<line [^>]*stroke=/);
+  assert.match(svg,/<text [^>]*>2<\/text>/);
+  assert.throws(()=>draw(2),/mismatch/);
+  assert.deepEqual(structuredClone(await env.folioPptx(file,{project:true})),structuredClone(parsed));
+});
+
+test('Projection follows slide relationships after moving or deleting slides in PowerPoint',async()=>{
+  const {openDeck}=await import('../client/projector.mjs');
+  const wasm=readFileSync(new URL('../client/vendor/pptx/main.wasm',import.meta.url));
+  const pres=deck(['rId2','rId1']);
+  pres[1]=pres[1].replaceAll('link:','r:').replace('xmlns:link','xmlns:r').replace('</p:presentation>','<p:sldSz cx="9144000" cy="6858000"/></p:presentation>');
+  const graphic=text=>slide(`<p:sp><p:nvSpPr><p:cNvPr id="2" name="Label"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr>
+    <p:spPr><a:xfrm><a:off x="1" y="1"/><a:ext cx="4100000" cy="1200000"/></a:xfrm></p:spPr>
+    <p:txBody><a:bodyPr/><a:lstStyle/>${para(text)}</p:txBody></p:sp>`);
+  const file=archive([pres,links([['rId1','slides/slide1.xml'],['rId2','slides/slide8.xml']]),
+    [page,graphic('Last')],['ppt/slides/slide8.xml',graphic('First')],['ppt/slides/slide2.xml',graphic('Removed')]]);
+  const {order}=await env.folioPptx(file,{project:true});
+  const draw=await openDeck(file,order,wasm);
+  assert.match(draw(1),/First/);
+  assert.match(draw(2),/Last/);
+  assert.doesNotMatch(draw(1)+draw(2),/Removed/);
+});

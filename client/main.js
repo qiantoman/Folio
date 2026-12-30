@@ -184,6 +184,7 @@ function home(){
     ${notice()}
     <div class="safe">${icon('ShieldCheck')}${sample?'示例内容已预置，不会调用模型或消耗额度。':preview?'离线预览 · 预制示例无需登录，使用自己的模型请启动网页版。':mode==='github'?'勾选源码用于讲解和智能阅读。项目地图仅在本机生成。':mode==='photo'?'照片在本机预处理。使用讲解、总结或翻译时，需选择支持图片的模型。':'原文在本机解析，点击操作后才会发送给所选模型。'}</div>
   </div>`;
+  if(doc?.deck&&!busy)SlideViewer.mount($('#deckHomePage'),doc.deck);
   if(browsing)Repo.reveal(repo);
 }
 function showHistory(){
@@ -274,11 +275,12 @@ function viewResult(){
       </div>
       ${running?`<div class="row between panefooter"><span class="muted">正在生成，完成后可导出</span><button class="secondary" data-act="stop">${icon('Square')}停止生成</button></div>`:
        r.sample?'<div class="row between panefooter"><span class="muted">示例不会写入历史记录</span><button data-act="own" class="primary">使用自己的资料</button></div>':
-       r.turns.length?`<div class="ask panefooter"><input id="ask" aria-label="追问" placeholder="${r.snapshot?'针对本次讲解范围追问…':'针对这份资料继续追问…'}" maxlength="2400" value="${esc(r.pending||'')}"><button data-act="ask" aria-label="发送追问" class="primary">${icon('ArrowUp')}</button></div>`:
+       r.turns.length?`<div class="ask panefooter"><input id="ask" aria-label="追问" placeholder="${r.snapshot?'针对本次讲解范围追问…':'针对这份资料继续追问…'}" maxlength="2400" value="${esc(r.pending||'')}">${deck?.view?`<label class="askSlide"><input type="checkbox" id="askSlide"><span id="askSlideLabel">附第 ${deck.current} 页图</span></label>`:''}<button data-act="ask" aria-label="发送追问" class="primary">${icon('ArrowUp')}</button></div>`:
        '<div class="panefooter row between"><span class="muted">原文已保留</span><button class="textbtn" data-act="home">回到工作台</button></div>'}
     </section></div>
     ${r.sample?'':notice()}
   </div>`;
+  if(deck)SlideViewer.mount($('#deckReaderPage'),deck);
   if(r.workspace)Repo.reveal(r.workspace);
   if(r.turns.length>1||r.pending)$('#answer').scrollTop=$('#answer').scrollHeight;
 }
@@ -290,7 +292,7 @@ function settingsFor(action,doc){
   return {};
 }
 function taskFor(r){
-  return {...asDocument(r),...settingsFor(r.action,r),workspace:r.workspace,snapshot:r.snapshot,repeat:true};
+  return {...asDocument(r),...Deck.local(r),focusPage:r.slideView?.current,...settingsFor(r.action,r),workspace:r.workspace,snapshot:r.snapshot,repeat:true};
 }
 async function runCustom(skill){
   if(busy||controller)return;
@@ -315,7 +317,7 @@ async function execute(action,doc=pickSource(),question=''){
   }else if(doc?.workspace&&doc.plannedFor&&doc.plannedFor!==prefs.provider){
     doc={...Repo.plan(doc.workspace,doc.scope,prefs.provider,doc.snapshot),...settingsFor(action,doc),repeat:doc.repeat};
   }
-  if(doc?.deck?.error){showError(doc.deck.error);$('#deckRange')?.focus();return;}
+  if(doc?.deck?.error){showError(doc.deck.error);$(doc.deck.includeImages&&doc.source?'#deckImageRange':'#deckRange')?.focus();return;}
   if(!doc?.source?.trim()){
     if(mode==='github'&&address.trim()){
       await importRepo();
@@ -329,8 +331,9 @@ async function execute(action,doc=pickSource(),question=''){
   }
   if(doc.kind!=='photo'&&doc.source.length>limit){showError('当前资料有 '+fmt(doc.source.length)+' 字，请选取 60,000 字以内的原文。');return;}
   if(doc.sample){
-    const answer=Deck.restore(doc)?Deck.samples[action==='slides'?doc.study||'summary':action]:examples[action];
-    result={...asDocument(doc),...settingsFor(action,doc),action,model:'示例',language:languages[0],turns:[{question:'',answer}]};
+    const answer=doc.study==='visual'&&action==='slides'?Lesson.visual(doc.focusPage):
+      Deck.restore(doc)?Deck.samples[action==='slides'?doc.study||'summary':action]:examples[action];
+    result={...asDocument(doc),...Deck.local(doc),...settingsFor(action,doc),action,model:'示例',language:languages[0],turns:[{question:'',answer}]};
     viewResult();return;
   }
   if(!current()){
@@ -344,10 +347,11 @@ async function execute(action,doc=pickSource(),question=''){
     // Keep a way back to the project while reading individual functions.
     const parent=previous&&(doc.repeat?previous.parent:
       (['map','route','trace'].includes(previous.action)&&['lines','file'].includes(doc.scope)?previous:previous.parent||previous));
-    result={...asDocument(doc),...settingsFor(action,doc),workspace:doc.workspace,snapshot:doc.snapshot,parent,
+    result={...asDocument(doc),...Deck.local(doc),...settingsFor(action,doc),workspace:doc.workspace,snapshot:doc.snapshot,parent,
       action,language:prefs.language,turns:[],fromHistory:page==='reader'&&!!result?.fromHistory};
   }
   const r=result;
+  const pages=question?(r.view&&$('#askSlide')?.checked?[r.slideView.current]:[]):r.imagePages;
   const input={...asDocument(r),...settingsFor(action,r),id:question?r.id:null,action,provider:prefs.provider,
     language:r.language,model:prefs.model,account:auth.active,question,job:crypto.randomUUID()};
   // A follow-up to a non-persisted result uses its in-memory context only.
@@ -359,6 +363,11 @@ async function execute(action,doc=pickSource(),question=''){
   const holdOutput=['route','trace'].includes(action)||(action==='slides'&&r.study==='quiz'&&!question);
   let answer='',completed=false;
   try{
+    if(pages?.length){
+      $('#generation').textContent='正在本机准备 '+pages.length+' 张课件图片…';
+      input.slideImages=await SlideViewer.attachments(r.view,pages,controller.signal);
+      $('#generation').textContent='模型正在阅读课件…';
+    }
     const response=await fetch('/api/run',{method:'POST',headers,body:JSON.stringify(input),signal:controller.signal});
     if(!response.ok)throw new Error((await response.json()).error||'无法开始。请重试。');
     const reader=response.body.getReader(),decoder=new TextDecoder();
@@ -382,6 +391,10 @@ async function execute(action,doc=pickSource(),question=''){
         }
         if(ev.done){
           r.turns.push({question,answer});r.id=ev.id;r.pending='';completed=true;
+          if(pages?.length){
+            r.visualPages=[...new Set([...(r.visualPages||[]),...pages])];
+            r.slideView.visualPages=r.visualPages;
+          }
           if(ev.warning)toast(ev.warning);
         }
       }
@@ -418,11 +431,11 @@ function openModels(){
 }
 function modelPanel(){
   const p=account(),gpt=provider==='chatgpt',enabled=!gpt||p?.enabled;
-  const subtitle=pendingAction?'连接后可继续「'+esc(labelFor({...pendingAction.doc,action:pendingAction.action}))+'」。':'';
+  const subtitle=pendingAction?'连接后可继续「'+esc(labelFor({...pendingAction.doc,action:pendingAction.action}))+'」。'+(pendingAction.doc.imagePages?.length?'将附上第 '+pendingAction.doc.imagePages.join('、')+' 页图片，请选择支持视觉的模型。':''):'';
   const canRun=catalog.some(m=>m.id===whichModel);
   const busyAuth=!!auth.waiting;
   const issue=gpt&&!busyAuth&&!preview&&auth.issue;
-  const manual=!['route','trace'].includes(pendingAction?.action)&&gpt&&!busyAuth&&!preview&&pendingAction&&!pendingAction.question&&(!enabled||issue||connectMessage);
+  const manual=!pendingAction?.doc?.imagePages?.length&&pendingAction?.doc?.study!=='visual'&&!['route','trace'].includes(pendingAction?.action)&&gpt&&!busyAuth&&!preview&&pendingAction&&!pendingAction.question&&(!enabled||issue||connectMessage);
   const photo=manual&&pendingAction.doc.kind==='photo';
   const providerTabs=tabs([['chatgpt','Cloud','ChatGPT'],['ollama','Laptop','Ollama']],provider,'provider',busyAuth);
   let content='';
@@ -498,37 +511,6 @@ function confirmDelete(id){
     <div class="actions"><button data-act="close" class="secondary">取消</button><button class="primary" data-act="confirmDelete" data-id="${esc(id)}">确认删除</button></div>`);
 }
 
-// Read only the text layer. Images, document macros, links and PDF actions never run.
-async function pdfText(file){
-  if(preview)throw new Error('请启动本机网页版后再导入 PDF。');
-  const lib=await import('./vendor/pdf/pdf.min.mjs');
-  const base=new URL('vendor/pdf/',location.href).href;
-  lib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs';
-  let task;
-  try {
-    task=lib.getDocument({data:new Uint8Array(await file.arrayBuffer()),cMapUrl:base+'cmaps/',
-      cMapPacked:true,standardFontDataUrl:base+'standard_fonts/',isEvalSupported:false,enableXfa:false,
-      useSystemFonts:false,disableFontFace:true});
-    const pdf=await task.promise,lines=[];
-    let size=0,empty=0;
-    for(let i=1;i<=pdf.numPages;i++){
-      const page=await pdf.getPage(i);
-      const content=await page.getTextContent();
-      const text=content.items.filter(t=>typeof t.str==='string').map(t=>t.str+(t.hasEOL?'\n':' ')).join('').trim();
-      lines.push(text);
-      if(!text)empty++;
-      page.cleanup();size+=text.length;
-      if(size>1500000)throw new Error('这个 PDF 太长，请拆分后导入。');
-    }
-    if(!lines.length||empty===lines.length)throw new Error('未找到 PDF 文字层，暂不支持纯扫描件。');
-    if(empty)toast('有 '+empty+' 页未提取到文字，未进行图片识别。');
-    return {pages:lines};
-  }catch(e){
-    if(e.name==='PasswordException')throw new Error('请先解锁 PDF，再导入无密码的副本。');
-    if(/这个 PDF|文字层/.test(e.message))throw e;
-    throw new Error('PDF 无法解析。请使用可选中文字的 PDF 或粘贴原文。');
-  }finally{await task?.destroy().catch(()=>{});}
-}
 async function wordText(file){
   // Extract only word/document.xml; do not expand arbitrary ZIP entries.
   try{
@@ -654,7 +636,7 @@ async function load(label,fn,assign){
   const seq=++importRev;busy=label;hint='';home();
   try{
     const res=await fn();
-    if(seq!==importRev)return;
+    if(seq!==importRev){res?.deck?.view?.close();return;}
     assign(res);
     if(mode!=='photo'&&!pickSource()?.deck&&pickSource()?.source?.length>limit)hint='内容超过 60,000 字。可直接编辑预览中的原文，缩短后再选择操作。';
   }catch(e){if(seq===importRev)hint=e.message;}
@@ -670,8 +652,15 @@ async function importFile(file){
     const name=file.name,extension=name.toLowerCase().split('.').at(-1);
     let body='';
     if(extension==='ppt')throw Error('暂不支持旧版 .ppt。请用 PowerPoint 另存为 .pptx，或导出 PDF 后再导入。');
-    if(extension==='pptx')return Deck.create(name,await folioPptx(file));
-    if(extension==='pdf')return Deck.create(name,await pdfText(file));
+    if(extension==='pptx'){
+      const data=await folioPptx(file,{project:true});
+      const view=preview?null:SlideViewer.pptx(file,data.order);
+      return Deck.create(name,{...data,view});
+    }
+    if(extension==='pdf'){
+      if(preview)throw Error('请启动本机网页版后再导入 PDF。');
+      return Deck.create(name,await SlideViewer.pdf(file));
+    }
     if(extension==='docx')body=await wordText(file);
     else{
       if(file.size>2500000)throw new Error('文本文件太大，请先截取要处理的段落。');
@@ -682,7 +671,10 @@ async function importFile(file){
     }
     if(!body.trim())throw new Error('没有读到文字，请检查文件内容。');
     return {kind:'file',title:name,source:body};
-  },doc=>{selectedFile=doc;previousFile=null;});
+  },doc=>{
+    selectedFile?.deck?.view?.close();previousFile?.deck?.view?.close();
+    selectedFile=doc;previousFile=null;
+  });
 }
 async function importRepo(zip){
   if(busy||controller)return;
@@ -738,7 +730,7 @@ function download(){
 let previousFile=null;
 function exitSample(){if(selectedFile?.sample){selectedFile=previousFile;previousFile=null;}}
 async function runEvent(act,id,shift=false){
-  if(controller&&!act.startsWith('repo-')&&!['deck-prev','deck-next'].includes(act)&&!['stop','copy-source','copy','download','theme','manage','close','expand-photo','zoom-photo'].includes(act)){toast('请等待生成完成，或点击停止生成。');return;}
+  if(controller&&!act.startsWith('repo-')&&!['deck-prev','deck-next','deck-original','deck-text','deck-jump','deck-scale','deck-expand'].includes(act)&&!['stop','copy-source','copy','download','theme','manage','close','expand-photo','zoom-photo'].includes(act)){toast('请等待生成完成，或点击停止生成。');return;}
   if(page==='home'&&act!=='theme'){hint='';const el=$('#hint');if(el)el.hidden=true;}
   if(act.startsWith('skill-')||(act==='close'&&panel==='skill'))return Skills.handle(act,id);
   if(act.startsWith('deck-'))return Deck.handle(act,id);
@@ -778,7 +770,7 @@ async function runEvent(act,id,shift=false){
       if(mode==='photo'){selectedPhoto=selectedPhoto?.sample?previousPhoto:null;previousPhoto=null;}
       else if(mode==='github')repo=null;
       else if(selectedFile?.sample)exitSample();
-      else selectedFile=null;
+      else{selectedFile?.deck?.view?.close();selectedFile=null;}
       home();break;
     case 'clear-text':typed='';home();$('#typed').focus();break;
     case 'importRepo':await importRepo();break;
@@ -795,12 +787,14 @@ async function runEvent(act,id,shift=false){
         if(id==='route'&&result.action==='trace')return;
         return execute(id==='route'?Study.readingMode(result.workspace):id,result.workspace);
       }
-      await execute(id,taskFor(result));break;
+      await execute(id,{...taskFor(result),...(result.study==='visual'?{imagePages:[]}:{})});break;
     }
     case 'ask':{
       const q=$('#ask').value.trim();if(q)await execute(result.action,taskFor(result),q);else $('#ask').focus();break;
     }
-    case 'retry':await execute(result.action,taskFor(result),result.pending||'');break;
+    case 'retry':
+      if(result.study==='visual'&&!result.view&&!result.pending){toast('历史记录未存原图，请重新导入课件。');break;}
+      await execute(result.action,taskFor(result),result.pending||'');break;
     case 'stop':if(controller){controller.abort();await api('stop',{job}).catch(()=>{});}break;
     case 'edit':mode='text';typed=result.source;home();$('#typed').focus();break;
     case 'copy-source':await copy(result.source);break;
@@ -878,6 +872,11 @@ document.addEventListener('click',e=>{
 dialog.addEventListener('cancel',e=>{e.preventDefault();fire('close');});
 document.addEventListener('keydown',e=>{
   if(e.isComposing)return;
+  if((panel==='deck'||(!dialog.open&&page==='reader'&&result?.slideView))&&
+    !e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&['ArrowLeft','ArrowRight'].includes(e.key)&&
+    !e.target?.closest?.('input,textarea,select,[contenteditable],.slideText,.result')){
+    e.preventDefault();fire(e.key==='ArrowRight'?'deck-next':'deck-prev');return;
+  }
   if(page==='reader'&&result?.action==='trace'&&result.guide&&!controller&&!dialog.open&&
     !e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&['ArrowLeft','ArrowRight'].includes(e.key)&&
     !e.target?.closest?.('input,textarea,select,[contenteditable],.folio-code,.repoSidebar')){
@@ -894,7 +893,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('change',async e=>{
   const node=e.target;
   try{
-    if(node.id==='deckNotes')return Deck.change(node);
+    if(node.id==='deckNotes'||node.id==='deckImages')return Deck.change(node);
     if(node.id==='repoMapModule')return await Study.handle('repo-map-jump',node.value);
     if(node.dataset?.include)return await Repo.include(node.dataset.include,node.checked);
     if(node.id==='picker'){const file=node.files[0];node.value='';await importFile(file);}
@@ -914,7 +913,7 @@ document.addEventListener('change',async e=>{
 });
 document.addEventListener('input',e=>{
   const n=e.target,value=n.value;
-  if(n.id==='deckRange')return Deck.change(n);
+  if(n.id==='deckRange'||n.id==='deckImageRange')return Deck.change(n);
   if(n.id==='repoSearch')Repo.search(value);
   if(n.id==='traceScenario'&&result?.action==='trace')result.scenario=value;
   if(n.id==='github')address=value;
