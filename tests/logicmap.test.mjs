@@ -83,3 +83,15 @@ test('Empty, partial and hostile data cannot inject markup, event handlers or li
   assert(links(html).includes('1:8:8'));
   assert.equal((html.match(/<button /g)||[]).length,links(html).length);
 });
+
+test('Python package cards show directory names and keep config helpers available under more links',()=>{
+  const g=graph(['main.py','config.py','models/__init__.py','agents/__init__.py','engine.py'],
+    [[0,1,11,'call'],[0,2,13,'call'],[0,3,14,'call'],[0,4,15,'call']]);
+  g.nodes[1].auxiliary=true;
+  const [diagram,more]=render(g,'main.py').split('</figure>');
+  assert.match(diagram,/>models\/</);
+  assert.match(diagram,/>agents\/</);
+  assert.match(diagram,/>engine\.py</);
+  assert.match(more,/config\.py/);
+  assert.match(render(g,'main.py',11).split('</figure>')[0],/lm-hit" data-act="repo-map-jump" data-id="0:11:11"/);
+});

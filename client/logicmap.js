@@ -44,6 +44,7 @@ globalThis.folioLogicMap = (graph,focusPath,focusLine)=>{
     // Distinguish similarly named modules such as api/index.ts and ui/index.ts.
     const parts=n.path.split('/');
     let name=parts.pop();
+    if(parts.length&&name==='__init__.py')name=parts.pop()+'/';
     const others=peers.filter(p=>p!==edge).map(p=>nodes[p.peer].path);
     while(parts.length&&others.some(path=>path===name||path.endsWith('/'+name)))name=parts.pop()+'/'+name;
     return `<div class="lm-peer">
@@ -67,7 +68,8 @@ globalThis.folioLogicMap = (graph,focusPath,focusLine)=>{
     if(!edges.length)return '';
     // Show a known call before a plain import of the same module. Keep
     // every other reference available in the expandable list below.
-    const rank=e=>e.from===id&&focus&&e.at===focus?2:Number(e.kind==='调用');
+    const rank=e=>e.from===id&&focus&&e.at===focus?3:
+      2*Number(e.kind==='调用')-Number(!!nodes[e.peer].auxiliary);
     edges.sort((a,b)=>rank(b)-rank(a));
     const seen=new Set(),primary=[];
     for(const edge of edges){

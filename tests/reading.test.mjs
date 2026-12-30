@@ -148,3 +148,22 @@ test('A missing index yields short real excerpts, with docs identified separatel
   const indexed={nodes:[{path:main.path,symbols:[{name:'main',line:1,end:61}]}]};
   assert.equal(fallback(lengthy,indexed).steps[0].end,40);
 });
+
+test('A long entry reveals its call site and direct dependencies before nested setup helpers',()=>{
+  const first={path:'main.py',start:1,total:49,text:[
+    'from config import setup','from engine import process','from output import emit','def main(x):',
+    '    setup()',...Array(42).fill('    x += 1'),'    r = process(x)','    return emit(r)'
+  ].join('\n')};
+  const part=(name,text)=>({path:name+'.py',text,start:1,total:text.split('\n').length});
+  const sample=snapshot(first,part('config','from log import debug\ndef setup():\n    debug()'),
+    part('log','def debug():\n    return True'),part('engine','def process(x):\n    return x'),
+    part('output','def emit(r):\n    return r'));
+  const index={};
+  runInNewContext(readFileSync(new URL('../client/structure.js',import.meta.url),'utf8'),index);
+  const docs=sample.parts.map(p=>({path:p.path,first:p.start,rows:p.text.split('\n')}));
+  const {steps}=fallback(sample,index.folioStructure(docs,first.path));
+  assert.deepEqual(plain(steps.slice(0,4).map(s=>s.path)),['main.py','main.py','engine.py','output.py']);
+  assert.ok(steps[1].start<=48&&steps[1].end===49);
+  assert.match(steps[1].explanation,/process、emit/);
+  assert.ok(steps.every(s=>s.end-s.start<40));
+});

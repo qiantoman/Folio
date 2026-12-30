@@ -130,7 +130,13 @@ globalThis.folioReading=(()=>{
       if(call&&!symbol)continue;
       a.links.push({from:a,to:b,line:n,call,symbol});
     }
-    for(const file of sources.values())file.links.sort((a,b)=>Number(b.call)-Number(a.call)||a.line-b.line);
+  }
+  // Show the entry's own calls before following an incidental import into
+  // logging, configuration or command-line helpers in a large project.
+  function orderedLinks(file,symbol){
+    const score=l=>(l.call?4:0)+(symbol&&l.line>=symbol.start&&l.line<=symbol.end?2:0)-
+      Number(!!l.to.node?.auxiliary);
+    return file.links.sort((a,b)=>score(b)-score(a)||a.line-b.line);
   }
   function localCall(file,symbol){
     if(!symbol)return;
@@ -203,23 +209,41 @@ globalThis.folioReading=(()=>{
       collectLinks(source,graph);
       const order=[...source.values()].sort((a,b)=>b.priority-a.priority);
       const steps=[],seen=new Set(),visited=new Set();
-      function add(file,symbol,link){
+      function include(file,step){
         if(steps.length>=6)return;
-        const step=chapter(file,symbol,link,!steps.length),key=JSON.stringify([step.path,step.start,step.end]);
+        const key=JSON.stringify([step.path,step.start,step.end]);
         if(seen.has(key)||!file.contains(step.start,step.end))return;
         seen.add(key);steps.push(step);
       }
-      function walk(file,link){
-        if(steps.length>=6||visited.has(file.path))return;
-        visited.add(file.path);
-        const symbol=link?.symbol||file.main||file.symbols[0];
-        add(file,symbol,link);
-        const call=localCall(file,symbol);
-        if(call)add(file,call.symbol,call);
-        for(const next of file.links)walk(next.to,next);
+      function walk(root){
+        const queue=[{to:root}];
+        for(let i=0;i<queue.length&&steps.length<6;i++){
+          const link=queue[i],file=link.to;
+          if(visited.has(file.path))continue;
+          visited.add(file.path);
+          const symbol=link.symbol||file.main||file.symbols[0];
+          include(file,chapter(file,symbol,i?link:null,!steps.length));
+          const links=orderedLinks(file,symbol);
+          // A long entry function can hide its most important calls beyond
+          // the first 40 lines. Open the call site before its implementations.
+          const next=links[0];
+          if(!i&&next?.call&&symbol&&next.line>=symbol.start+40&&next.line<=symbol.end&&steps.length<6){
+            const start=Math.max(symbol.start+40,next.line-4),end=Math.min(symbol.end,next.line+10);
+            const names=links.filter(l=>l.call&&l.line>=start&&l.line<=end).slice(0,3).map(l=>l.symbol.name);
+            include(file,{path:file.path,start,end,title:'跟踪 '+brief(symbol.name,36)+' 的调用',
+              goal:'调用时传入了哪些参数？返回值接下来在哪里使用？',
+              explanation:'在这一段中找到 '+brief(names.join('、'),110)+'，对照各自的函数定义，跟踪数据如何跨文件传递。'});
+          }
+          const call=!i&&localCall(file,symbol);
+          if(call)include(file,chapter(file,call.symbol,call,false));
+          queue.push(...links);
+        }
       }
       for(const f of order)if(!f.doc||order[0].doc)walk(f);
-      for(const f of order)if(!f.doc)for(const symbol of f.symbols)add(f,symbol);
+      for(const f of order)if(!f.doc)for(const symbol of f.symbols){
+        if(steps.length>=6)break;
+        include(f,chapter(f,symbol,null,!steps.length));
+      }
       return {steps,skipped:0};
     }catch{return empty();}
   }

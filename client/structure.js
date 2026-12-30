@@ -434,11 +434,13 @@ globalThis.folioStructure=(()=>{
     if(file.node.symbols.some(s=>s.kind==='class'))return '类定义';
     return '源码模块';
   }
+  const support=/(?:^|\/)(?:config(?:uration)?|settings|log(?:ger|ging)?|utils?|utilities|tests?)(?:[./]|$)/i;
   const short=name=>name.length>22?name.slice(0,21)+'…':name;
   const list=arr=>Array.from(arr).slice(0,3).map(short).join('、');
   function describe(file,entry,defs){
     const {node}=file;
     node.role=role(file,entry);
+    node.auxiliary=file.path!==entry&&support.test(file.path);
     for(const {symbol,parent,methods,args,examples} of defs){
       if(symbol.kind==='class')symbol.summary=methods.length?'包含方法 '+list(methods):'定义类 '+short(symbol.name);
       else if(examples.size)symbol.summary='调用 '+list(examples);
@@ -448,7 +450,8 @@ globalThis.folioStructure=(()=>{
     const names=new Set([...file.exports.values(),...file.top.keys()].filter(name=>file.top.has(name)));
     const info=[];
     if(names.size)info.push('定义 '+list(names));
-    const calls=file.sites.map(site=>site.expression);
+    const calls=file.sites.slice().sort((a,b)=>Number(support.test(a.target))-Number(support.test(b.target)))
+      .map(site=>site.expression);
     if(calls.length)info.push('调用 '+list(new Set(calls)));
     else if(file.examples.size)info.push('调用 '+list(file.examples));
     if(!info.length&&file.links.size)info.push('引用 '+list([...file.links.keys()].map(base)));
