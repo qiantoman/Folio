@@ -2,6 +2,8 @@
 // Repository browsing is independent of the immutable, line-addressed snapshot
 // retained with each answer. Opening a different file never edits an old prompt.
 const Repo=(()=>{
+  const tr=(zh,en)=>globalThis.FolioEnglish?en:zh;
+  const system=text=>typeof Messages==='undefined'?text:Messages.local(text);
   const lines=s=>s.replace(/\r\n?/g,'\n').replace(/\n$/,'').split('\n');
   const count=p=>p.text.split('\n').length;
   const last=doc=>doc.first+doc.rows.length-1;
@@ -82,27 +84,27 @@ const Repo=(()=>{
     if(anchor){
       const doc=w.docs.get(anchor.path);
       if(!w.included.has(anchor.path)||!doc||documentation(anchor.path))
-        throw Error('请先在目录中勾选要跟随的源码文件。');
+        throw Error(tr('请先在目录中勾选要跟随的源码文件。','Select the source files you want to trace.'));
       if(!Number.isSafeInteger(anchor.line)||!doc.rows[anchor.line-doc.first]?.trim())
-        throw Error('请选择包含代码的行。');
+        throw Error(tr('请选择包含代码的行。','Select a line of code.'));
     }
     let remaining=provider==='ollama'?9400:56800;
     const parts=[],scope=mode;
     if(mode==='lines'){
-      const doc=docFor(w);if(!doc)throw Error('请先打开一个文件。');
+      const doc=docFor(w);if(!doc)throw Error(tr('请先打开一个文件。','Open a file first.'));
       const from=w.first||w.focus||doc.first;
       const to=w.end||Math.min(last(doc),from+29);
-      if(to-from>=40)throw Error('一次最多逐行讲解 40 行。请缩小选段，或用「讲解文件」。');
+      if(to-from>=40)throw Error(tr('一次最多逐行讲解 40 行。请缩小选段，或用「讲解文件」。','Select up to 40 lines or choose “Explain file”.'));
       const part=range(doc,from,to);
-      if(part.text.split('\n').reduce((n,row)=>n+lineCost(row),0)>remaining)throw Error('所选代码过长，请减少行数。');
-      if(!part.text.trim())throw Error('只选中了空行。请再选几行代码。');
+      if(part.text.split('\n').reduce((n,row)=>n+lineCost(row),0)>remaining)throw Error(tr('所选代码过长，请减少行数。','The selection is too long. Select fewer lines.'));
+      if(!part.text.trim())throw Error(tr('只选中了空行。请再选几行代码。','The selection contains only blank lines. Include some code.'));
       parts.push(part);
     }else{
       let chosen=mode==='file'?[docFor(w)].filter(Boolean):[...w.included].map(p=>w.docs.get(p)).filter(Boolean);
-      if(!chosen.length)throw Error(reading?'请先在目录中勾选要阅读的源码文件。':'请在目录中勾选要讲解的文件。');
-      if(chosen.length>24)throw Error('一次最多纳入 24 个文件，请取消部分勾选。');
+      if(!chosen.length)throw Error(reading?tr('请先在目录中勾选要阅读的源码文件。','Select the source files you want to read.'):tr('请在目录中勾选要讲解的文件。','Select files to explain.'));
+      if(chosen.length>24)throw Error(tr('一次最多纳入 24 个文件，请取消部分勾选。','Select up to 24 files at a time.'));
       if(chosen.every(d=>documentation(d.path))){
-        if(reading)throw Error('目前只勾选了文档。请先在目录中勾选源码文件。');
+        if(reading)throw Error(tr('目前只勾选了文档。请先在目录中勾选源码文件。','Only documentation is selected. Include a source file to continue.'));
         mode='docs';
       }
       if(trace)chosen=chosen.filter(d=>!documentation(d.path));
@@ -128,8 +130,8 @@ const Repo=(()=>{
         open=next;
       }
       for(const d of chosen)if(completed.has(d.path))parts.push(completed.get(d.path));
-      if(!parts.length)throw Error('当前选择无法放入模型，请减少文件或改选短一些的代码。');
-      if(parts.length!==chosen.length)throw Error('有文件无法放入当前模型。请减少勾选，或对该文件单独选段。');
+      if(!parts.length)throw Error(tr('当前选择无法放入模型，请减少文件或改选短一些的代码。','This selection exceeds the model limit. Choose fewer files or a shorter excerpt.'));
+      if(parts.length!==chosen.length)throw Error(tr('有文件无法放入当前模型。请减少勾选，或对该文件单独选段。','Some files exceed the model limit. Choose fewer files or select specific lines.'));
     }
     const partial=w.partial||w.files.length>parts.length||parts.some(p=>p.start!==1||endOf(p)<p.total);
     const snapshot={folioRepo:1,mode,revision:w.revision,partial,parts};
@@ -138,7 +140,7 @@ const Repo=(()=>{
     if(anchor)snapshot.anchor={path:anchor.path,line:anchor.line};
     if(trace&&options.scenario?.trim())snapshot.scenario=options.scenario.trim();
     const source=JSON.stringify(snapshot);
-    if(source.length>60000)throw Error('代码超出范围，请缩小选段。');
+    if(source.length>60000)throw Error(tr('代码超出范围，请缩小选段。','Too much code. Shorten the selection.'));
     return {kind:'github',title:w.title,workspace:w,snapshot,source,scope,plannedFor:provider};
   }
   function mark(w,a,b=a){
@@ -158,7 +160,7 @@ const Repo=(()=>{
     for(const m of raw.matchAll(refs)){
       const [literal,id,a,b]=m;
       out+=format(raw.slice(lastIndex,m.index));lastIndex=m.index+literal.length;
-      if(!valid(snapshot,id,a,b)){out+=plain?literal:'<span class="unverified">引用超出选段</span>';continue;}
+      if(!valid(snapshot,id,a,b)){out+=plain?literal:'<span class="unverified">'+tr('引用超出选段','Outside the selection')+'</span>';continue;}
       const path=snapshot.parts[+id-1].path;
       out+=plain?path+'#L'+a+(b?'-L'+b:''):'<button class="srcRef" data-act="repo-jump" data-id="'+id+':'+a+':'+(b||a)+'" title="'+esc(path)+'">'+
         icon('CodeXml')+esc(base(path))+' · '+label(+a,+(b||a))+'</button>';
@@ -180,22 +182,22 @@ const Repo=(()=>{
         if(+id===1&&(!b||+a===+b))cited.add(+a);
       }
     }
-    if(s.mode!=='lines')return any?'':'<p class="repoAudit">这次回答没有可定位的行号引用。可展开上方范围核对原文。</p>';
+    if(s.mode!=='lines')return any?'':'<p class="repoAudit">'+tr('这次回答没有可定位的行号引用。可展开上方范围核对原文。','No line references in this answer. Expand the sources above to check the code.')+'</p>';
     const p=s.parts[0],missing=[];
     p.text.split('\n').forEach((row,i)=>{if(row.trim()&&!cited.has(p.start+i))missing.push(p.start+i);});
     if(!missing.length)return '';
     const links=missing.slice(0,6).map(n=>'<button class="srcRef" data-act="repo-jump" data-id="1:'+n+':'+n+'">L'+n+'</button>');
-    return '<p class="repoAudit">这次回答有 '+missing.length+' 个非空行缺少单独引用。点击行号核对<br>'+
+    return '<p class="repoAudit">'+tr('这次回答有 '+missing.length+' 个非空行缺少单独引用。点击行号核对','Lines without individual citations: '+missing.length+'. Click to check the code.')+'<br>'+
       links.join(' ')+(missing.length>6?' …':'')+'</p>';
   }
   function stats(s){
     const n=s.parts.reduce((sum,p)=>sum+count(p),0);
-    return s.parts.length+' 个文件 · '+fmt(n)+' 行'+(s.parts.some(p=>p.start>1||p.total!==count(p))?' · 含节选':'');
+    return s.parts.length+tr(' 个文件 · ',s.parts.length===1?' file · ':' files · ')+fmt(n)+tr(' 行',n===1?' line':' lines')+(s.parts.some(p=>p.start>1||p.total!==count(p))?tr(' · 含节选',' · Excerpts included'):'');
   }
   function coverage(s,action,local=false){
-    const type={project:'项目源码',lines:action==='explain'?'逐行精读':'选中片段',file:'当前文件',docs:'仅文档',route:'路线依据',trace:'推演依据'}[s.mode];
+    const type={project:tr('项目源码','Source code'),lines:action==='explain'?tr('逐行精读','Line by line'):tr('选中片段','Selection'),file:tr('当前文件','Current file'),docs:tr('仅文档','Docs only'),route:tr('路线依据','Chapter sources'),trace:tr('推演依据','Walkthrough sources')}[s.mode];
     return '<details class="repoCoverage"><summary>'+icon('Files')+'<span>'+type+' · '+stats(s)+'</span>'+icon('ChevronDown')+'</summary>'+
-      '<div class="coverageList"><p>'+(local?'本次仅在本机分析的范围。':'本次提供给模型的范围。')+'点击文件可以定位代码。</p>'+
+      '<div class="coverageList"><p>'+(local?tr('本次仅在本机分析的范围。','Analyzed locally. '):tr('本次提供给模型的范围。','Sent to the model. '))+tr('点击文件可以定位代码。','Click a file to see the code.')+'</p>'+
       s.parts.map((p,i)=>'<button class="rangeLink" data-act="repo-jump" data-id="'+(i+1)+':'+p.start+':'+endOf(p)+'"><span class="cut">'+esc(p.path)+'</span><span>'+
         label(p.start,endOf(p))+' / '+fmt(p.total)+'</span></button>').join('')+'</div></details>';
   }
@@ -222,15 +224,15 @@ const Repo=(()=>{
       }
       for(const path of dir.files){
         const included=w.included.has(path),loaded=w.docs.has(path);
-        const tip=summaries?.get(path)||(loaded?'已载入':'点击读取');
+        const tip=summaries?.get(path)||(loaded?tr('已载入','Loaded'):tr('点击读取','Click to load'));
         html+='<div class="repoFile'+(path===w.path?' isOpen':'')+'">'+
-          '<input type="checkbox" data-include="'+esc(path)+'" aria-label="纳入项目讲解和智能阅读 '+esc(path)+'" '+(included?'checked ':'')+(w.loading?'disabled':'')+'>'+
+          '<input type="checkbox" data-include="'+esc(path)+'" aria-label="'+tr('纳入项目讲解和智能阅读 ','Include in project explanations and guided reading: ')+esc(path)+'" '+(included?'checked ':'')+(w.loading?'disabled':'')+'>'+
           '<button data-act="repo-file" data-id="'+esc(path)+'" title="'+esc(path)+' · '+esc(tip)+'">'+
           icon(documentation(path)?'FileText':'FileCode2')+'<span class="cut">'+esc(base(path))+'</span></button></div>';
       }
       return html;
     }
-    return render(root,'')||'<p class="repoEmpty">'+(query?'没有匹配的文件':'没有可展示的文件')+'</p>';
+    return render(root,'')||'<p class="repoEmpty">'+(query?tr('没有匹配的文件','No matching files'):tr('没有可展示的文件','No files to show'))+'</p>';
   }
   function advanceFrom(w){
     const s=page==='reader'&&result?.workspace===w?result.snapshot:null;
@@ -239,41 +241,41 @@ const Repo=(()=>{
   }
   function fileBox(w,running,reader,map=false){
     const d=docFor(w);
-    if(!d)return '<section class="repoSource"><p class="repoEmpty">从左侧选择文件查看内容。</p></section>';
+    if(!d)return '<section class="repoSource"><p class="repoEmpty">'+tr('从左侧选择文件查看内容。','Choose a file to preview its contents.')+'</p></section>';
     const off=running||w.loading?' disabled':'';
     const selected=w.first&&w.end;
-    const text=selected?label(w.first,w.end):fmt(d.total)+' 行';
+    const text=selected?label(w.first,w.end):fmt(d.total)+tr(' 行',d.total===1?' line':' lines');
     const previous=reader&&advanceFrom(w),next=previous&&previous<last(d);
     const oversized=selected&&w.end-w.first>=40;
-    const message=oversized?'先讲前 30 行':selected?'讲解选段':'逐行讲解';
+    const message=oversized?tr('先讲前 30 行','First 30 lines'):selected?tr('讲解选段','Explain selection'):tr('逐行讲解','Line by line');
     return '<section class="repoSource"><div class="fileBar">'+
-        (map?'':'<button class="iconbtn" data-act="repo-toggle" title="显示或隐藏文件目录" aria-label="显示或隐藏文件目录">'+icon('List')+'</button>')+
+        (map?'':'<button class="iconbtn" data-act="repo-toggle" title="'+tr('显示或隐藏文件目录','Toggle file tree')+'" aria-label="'+tr('显示或隐藏文件目录','Toggle file tree')+'">'+icon('List')+'</button>')+
         '<span class="cut" dir="ltr" title="'+esc(w.path)+'">'+esc(w.path)+'</span>'+
-        btn('repo-copy','Copy',selected?'复制选中代码':'复制当前文件')+'</div>'+
+        btn('repo-copy','Copy',selected?tr('复制选中代码','Copy selection'):tr('复制当前文件','Copy file'))+'</div>'+
       folioCode(w.path,d.rows.join('\n')+(d.rows.at(-1)===''?'\n':''),w.first||undefined,w.end||undefined,w.focus||d.first,d.first)+
       '<div class="rangeTools">'+
-        (selected?'<button class="rangeChip" title="清除选段" data-act="repo-clear">'+text+' '+icon('X')+'</button>':
-          '<span class="rangeHelp" title="点行号选中一行，按住 Shift 再点另一行可扩选">'+text+' · 点行号，Shift 连选</span>')+
-        '<div class="row">'+(next?'<button class="textbtn" data-act="repo-next" title="从第 '+(previous+1)+' 行继续讲解"'+off+'>下一段</button>':'')+
-        '<button class="textbtn" data-act="repo-focus"'+off+'>讲解文件</button>'+
+        (selected?'<button class="rangeChip" title="'+tr('清除选段','Clear selection')+'" data-act="repo-clear">'+text+' '+icon('X')+'</button>':
+          '<span class="rangeHelp" title="'+tr('点行号选中一行，按住 Shift 再点另一行可扩选','Click a line number to select it. Shift-click another to select a range.')+'">'+text+tr(' · 点行号，Shift 连选',' · Shift-click to select a range')+'</span>')+
+        '<div class="row">'+(next?'<button class="textbtn" data-act="repo-next" title="'+tr('从第 '+(previous+1)+' 行继续讲解','Continue from line '+(previous+1))+'"'+off+'>'+tr('下一段','Next')+'</button>':'')+
+        '<button class="textbtn" data-act="repo-focus"'+off+'>'+tr('讲解文件','Explain file')+'</button>'+
         '<button class="primary" data-act="repo-lines"'+off+'>'+message+'</button></div></div></section>';
   }
   function title(w){
-    if(w.local)return '<div class="repoTitle">'+icon('FolderOpen')+'<span class="cut" title="'+esc(w.title)+'">'+esc(w.title)+'</span><small class="muted">本地 ZIP</small></div>';
+    if(w.local)return '<div class="repoTitle">'+icon('FolderOpen')+'<span class="cut" title="'+esc(w.title)+'">'+esc(w.title)+'</span><small class="muted">'+tr('本地 ZIP','Local ZIP')+'</small></div>';
     return '<div class="repoTitle">'+icon('Git')+
-      '<button class="repoUrl cut" data-act="repo-open" title="在浏览器中打开 '+esc(w.url)+'">'+esc(w.title)+' '+icon('ExternalLink')+'</button>'+
-      btn('repo-link','Copy','复制仓库地址')+'</div>';
+      '<button class="repoUrl cut" data-act="repo-open" title="'+tr('在浏览器中打开 ','Open in browser: ')+esc(w.url)+'">'+esc(w.title)+' '+icon('ExternalLink')+'</button>'+
+      btn('repo-link','Copy',tr('复制仓库地址','Copy repository URL'))+'</div>';
   }
   function directory(w){
-    return '<aside class="repoSidebar" aria-label="文件目录">'+
-      '<div class="fileSearch">'+icon('Search')+'<input id="repoSearch" value="'+esc(w.search)+'" aria-label="查找文件" placeholder="查找文件"></div>'+
-      '<div class="repoList">'+tree(w)+'</div><div class="repoCount">'+(w.history?'历史选段':('已载入 '+fmt(w.docs.size)+' / '+fmt(w.files.length)))+'</div></aside>';
+    return '<aside class="repoSidebar" aria-label="'+tr('文件目录','File tree')+'">'+
+      '<div class="fileSearch">'+icon('Search')+'<input id="repoSearch" value="'+esc(w.search)+'" aria-label="'+tr('查找文件','Find files')+'" placeholder="'+tr('查找文件','Find files')+'"></div>'+
+      '<div class="repoList">'+tree(w)+'</div><div class="repoCount">'+(w.history?tr('历史选段','Saved selection'):(tr('已载入 ','Loaded ')+fmt(w.docs.size)+' / '+fmt(w.files.length)))+'</div></aside>';
   }
   function followButton(w,off){
     const selected=w.first&&!documentation(w.path);
     return '<button class="textbtn link followLink" data-act="repo-trace" title="'+
-      (selected?'从选中行所在的函数开始':'在本机跟随程序执行过程阅读')+'" '+off+'>'+icon('CirclePlay')+
-      (selected?'从选段跟随':'跟随执行')+'</button>';
+      (selected?tr('从选中行所在的函数开始','Start in the function containing the selected line'):tr('在本机跟随程序执行过程阅读','Trace the code locally without running it'))+'" '+off+'>'+icon('CirclePlay')+
+      (selected?tr('从选段跟随','Trace selection'):tr('跟随执行','Walkthrough'))+'</button>';
   }
   function workspace(w,reader=false,running=false){
     if(reader&&result?.action==='map')return Study.mapWorkspace(w,directory,fileBox);
@@ -281,20 +283,20 @@ const Repo=(()=>{
     let about='',problem='';
     try{about=stats(plan(w,'project',prefs.provider).snapshot);}
     catch(e){problem=e.message;}
-    const note=w.error||problem||w.warnings.filter(t=>!w.history&&(!t.startsWith('暂未读到')||w.docs.size<=1)).join(' ');
+    const note=system(w.error)||problem||w.warnings.filter(t=>!w.history&&(!t.startsWith('暂未读到')||w.docs.size<=1)).map(system).join(' ');
     const hasCode=[...w.included].some(path=>!documentation(path));
     const off=running||w.loading||!w.included.size||problem?'disabled':'';
     return '<div id="repoWorkspace" class="repoWorkspace'+(reader?' inReader':'')+'">'+
       '<div class="repoHead">'+title(w)+
         '<div class="row">'+(!reader||w.first?followButton(w,running||w.loading?'disabled':''):'')+
-        (reader?'<button class="textbtn link" data-act="repo-project" '+off+'>按勾选讲解</button>':
-          '<button class="textbtn" data-act="repo-reset">更换仓库</button>')+'</div></div>'+
+        (reader?'<button class="textbtn link" data-act="repo-project" '+off+'>'+tr('按勾选讲解','Explain files')+'</button>':
+          '<button class="textbtn" data-act="repo-reset">'+tr('更换仓库','Change repo')+'</button>')+'</div></div>'+
       '<div class="repoLayout'+hidden+'">'+(w.tree?directory(w):'')+
         fileBox(w,running,reader)+'</div>'+
-      '<div class="repoStrip"><span class="cut" title="勾选文件用于讲解和智能阅读，点击文件名可预览">'+
-        (w.loading?'正在读取 '+esc(w.loading)+'…':(hasCode?'项目范围':'仅文档')+' · '+esc(about||'未选择'))+'</span>'+
-        '<button class="textbtn" data-act="repo-only" '+(!w.path||w.loading?'disabled':'')+'>只选当前</button>'+
-        '<button class="textbtn" data-act="repo-loaded" '+(w.loading?'disabled':'')+'>选已载入</button></div>'+
+      '<div class="repoStrip"><span class="cut" title="'+tr('勾选文件用于讲解和智能阅读，点击文件名可预览','Check files to include them. Click a filename to preview.')+'">'+
+        (w.loading?tr('正在读取 ','Loading ')+esc(w.loading)+'…':(hasCode?tr('项目范围','Selected'):tr('仅文档','Docs only'))+' · '+esc(about||tr('未选择','None')))+'</span>'+
+        '<button class="textbtn" data-act="repo-only" '+(!w.path||w.loading?'disabled':'')+'>'+tr('只选当前','Current only')+'</button>'+
+        '<button class="textbtn" data-act="repo-loaded" '+(w.loading?'disabled':'')+'>'+tr('选已载入','Select loaded')+'</button></div>'+
       (note?'<div class="repoWarning'+(w.error||problem?' problem':'')+'" role="status">'+esc(note)+'</div>':'')+'</div>';
   }
   function active(){
@@ -343,7 +345,7 @@ const Repo=(()=>{
     return true;
   }
   function checkOne(w,path){
-    if(w.included.size>=24&&!w.included.has(path))throw Error('一次最多勾选 24 个文件。');
+    if(w.included.size>=24&&!w.included.has(path))throw Error(tr('一次最多勾选 24 个文件。','Select up to 24 files.'));
     w.included.add(path);
   }
   async function open(w,path,include=false){
@@ -353,7 +355,7 @@ const Repo=(()=>{
       if(!w.docs.has(path)){
         w.loading=path;refresh(w);
         const file=await api('file',{url:w.url,path,revision:w.revision,archiveId:w.archiveId});
-        if(file.path!==path||typeof file.content!=='string')throw Error('文件读取失败，请重试。');
+        if(file.path!==path||typeof file.content!=='string')throw Error(tr('文件读取失败，请重试。','Could not load the file. Try again.'));
         add(w,path,file.content);
       }
       if(include)checkOne(w,path);
@@ -393,7 +395,7 @@ const Repo=(()=>{
         if(w.loading)return;
         const paths=[...w.docs.keys()],code=paths.filter(path=>!documentation(path));
         const chosen=code.length?code:paths;
-        if(chosen.length>24){toast('已载入超过 24 个文件，请分批勾选。');return;}
+        if(chosen.length>24){toast(tr('已载入超过 24 个文件，请分批勾选。','More than 24 files are loaded. Select a smaller group.'));return;}
         w.included=new Set(chosen);w.error='';break;
       }
       case 'repo-clear':w.first=w.end=w.anchor=0;break;

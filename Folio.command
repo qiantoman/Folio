@@ -10,7 +10,7 @@ function folio_problem() {
   exit 1
 }
 cd -- "${0:A:h}" || folio_problem '请检查解压后文件夹的访问权限。'
-for member in start.mjs package.json lib/{app,auth,state,providers,actions,sources,github-limits,archive,network}.mjs client/{index.html,main.js,icons.js,view.css,clipboard.js,clipboard.css,codeview.js,codeview.css,repository.js,repository.css,structure.js,reading.js,trace.js,walk.js,follow.js,logicmap.js,study.js,logicmap.css,study.css,pptx.js,temml.min.js,notes.js,notes.css,lesson.js,viewer.js,projector.mjs,vendor/pptx/emf-converter.js,vendor/pptx/font-fallbacks.js,vendor/pptx/main.wasm,vendor/pptx/pptx-renderer.js,vendor/pptx/utils.js,vendor/pptx/wasm-compat.js,vendor/pptx/wmf-converter.js,vendor/pptx/zip.js,deck.js,deck.css,skills.js,skills.css}; do
+for member in start.mjs package.json lib/{app,auth,state,providers,actions,sources,github-limits,archive,network}.mjs client/{index.html,main.js,messages.js,icons.js,view.css,clipboard.js,clipboard.css,codeview.js,codeview.css,repository.js,repository.css,structure.js,reading.js,trace.js,walk.js,follow.js,logicmap.js,study.js,logicmap.css,study.css,pptx.js,temml.min.js,notes.js,notes.css,lesson.js,viewer.js,projector.mjs,vendor/pptx/emf-converter.js,vendor/pptx/font-fallbacks.js,vendor/pptx/main.wasm,vendor/pptx/pptx-renderer.js,vendor/pptx/utils.js,vendor/pptx/wasm-compat.js,vendor/pptx/wmf-converter.js,vendor/pptx/zip.js,deck.js,deck.css,skills.js,skills.css}; do
   [[ -r "$member" ]] || folio_problem "找不到或无法读取 $member 。请把整个 ZIP 解压到同一文件夹，不要单独移动 Folio.command。"
 done
 if [[ -x ./node_modules/.bin/electron && $# -eq 0 ]]; then

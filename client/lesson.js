@@ -2,6 +2,7 @@
 
 // Self-contained illustrated lesson with a parallel text transcript.
 const Lesson=(()=>{
+  const tr=(zh,en)=>globalThis.FolioEnglish?en:zh;
   const values=[2,4,7,10,13,18,21];
   const pages=[
     '二分查找的前提\n输入按升序排列。每次检查中间元素，只保留目标值可能出现的一半。\n要找 13，先比较中间值 10。下标 0 到 3 的数都小于 13，只需继续查找下标 4 到 6。',
@@ -23,7 +24,7 @@ const Lesson=(()=>{
 | 3 | 4 到 4 | 13 | 返回下标 4 |
 
 ## 容易写错的地方
-闭区间的中点向下取整，更新边界时要排除已经检查过的中点。[[P3]]
+左边界为 $l$，右边界为 $r$。从左端走过一半距离，遇到小数就向下取整。未命中时，下一轮要跳过已经比较过的中点。[[P3]]
 
 $$
 m = l + \left\lfloor\frac{r-l}{2}\right\rfloor
@@ -32,7 +33,7 @@ $$
 > 第三轮 $l=r=4$，还剩一个候选位置。如果写成 $l<r$ 才继续，就会漏掉 13。[[P2]]
 
 ## 从图上读出复杂度
-数组长度从 8 翻倍到 16，最多比较次数只从 4 增至 5。时间复杂度为 $O(\log n)$。[[P4]]`,
+数组长度从 8 翻倍到 16，最多比较次数只从 4 增至 5。因为每次能排除约一半候选，时间复杂度为 $O(\log n)$。[[P4]]`,
     review:String.raw`## 考前必会
 - **先看顺序**。若输入无序，中点右边也可能出现比中点小的数。[[P1]]
 - **手算三轮**。在纸上依次写下 10、18、13，并说明每轮为什么能排除一段位置。[[P2]]
@@ -78,11 +79,11 @@ For an inclusive interval $[l,r]$, let $m=l+\lfloor(r-l)/2\rfloor$. If the targe
 ## When to stop
 If $l>r$, no candidates remain. Doubling the array length adds one comparison in the worst case. The time complexity is $O(\log n)$. [[P4]]`
   };
-  const visual=n=>[
+  const visual=[
     String.raw`## 从深绿色的 10 开始看
 上面的小数字是下标，格子里是元素。下标 3 对应的值是 10。[[P1]]
 
-因为数组按升序排列，左边三个数与中点满足 $2<4<7<10<13$。灰色括号下的四个位置全部排除，绿色括号下的三个位置留下。[[P1]]
+图中数组按升序排列，从左往右可以读出 $2<4<7<10<13$。灰色括号下的四个位置全部排除，绿色括号下的三个位置留下。[[P1]]
 
 > 换成查找 7，应该保留哪几个位置？答案是下标 0 到 2。[[P1]]`,
     String.raw`## 沿着三行读一次查找
@@ -102,6 +103,8 @@ $$
 m=l+\left\lfloor\frac{r-l}{2}\right\rfloor
 $$
 
+例如 $l=4$、$r=6$ 时，$m=4+\lfloor 2/2\rfloor=5$。假如目标比下标 5 的值小，右边界就改为 4，只剩下标 4 这一个候选位置。[[P3]]
+
 ## 下面三列怎么选
 目标小于中间值就向左找，大于中间值就向右找。只有正好相等才能返回下标。两侧的 $-1$ 和 $+1$ 都是为了跳过已比较的中点。[[P3]]`,
     String.raw`## 阶梯图为什么一段一段往上跳？
@@ -114,13 +117,128 @@ $$
 例如 $8\le n<16$ 时，最多都要比较 4 次。到 $n=16$ 时才升到 5 次。[[P4]]
 
 > 这条线描述的是最坏情况。即使有 16 个数，恰好命中第一个中点也只需比较一次。[[P4]]`
-  ][n-1];
+  ];
+
+  const englishPages=[
+    'Why order matters\nSearch a sorted array for 13. Compare the middle value, 10, with 13. Every element to its left is smaller, so discard indices 0 to 3. Only indices 4 to 6 remain.',
+    'Finding 13\nStart at index 0 in the sorted array [2, 4, 7, 10, 13, 18, 21]. The candidate ranges are [0, 6], [4, 6] and [4, 4]. Comparing 10, 18 and 13 in turn gives a match at index 4.',
+    'Updating the bounds\nBoth ends of [left, right] are included. Let mid = left + ⌊(right − left) / 2⌋. For a smaller target, set right = mid − 1. For a larger target, set left = mid + 1. On a match, return mid.',
+    'When to stop\nThe search fails when left > right. For n ≥ 1, at most ⌊log₂ n⌋ + 1 comparisons are needed. For 1, 2, 4, 8 and 16 elements, this gives 1, 2, 3, 4 and 5 comparisons. Time complexity is O(log n).'
+  ];
+  const englishSamples={
+    summary:String.raw`## Why one comparison can rule out four values
+We want 13. The middle value is 10. **The array is sorted**, so everything to the left of 10 is also too small. Keep only the three values on the right. [[P1]]
+
+## Trace the search
+Indices start at zero. Green marks each value we check. Yellow marks the match. [[P2]]
+
+| Step | Indices | Value | Next move |
+| --- | --- | --- | --- |
+| 1 | 0–6 | 10 | Move right |
+| 2 | 4–6 | 18 | Move left |
+| 3 | 4–4 | 13 | Return index 4 |
+
+## Include both endpoints
+For indices $l$ through $r$, start at $l$ and move halfway across the gap, rounding down. Exclude the midpoint after a miss. [[P3]]
+
+$$
+m = l + \left\lfloor\frac{r-l}{2}\right\rfloor
+$$
+
+> **Watch out** for $l=r$. One candidate remains. Stopping here would miss 13 at index 4. [[P2]]
+
+## Read the staircase
+Doubling the length from 8 to 16 adds just one comparison in the worst case, from 4 to 5. Repeated halving gives $O(\log n)$ time. [[P4]]`,
+    review:String.raw`## Three things to remember
+- **Check the order.** In an unsorted array, smaller values can occur on either side of the midpoint. [[P1]]
+- **Trace the candidates.** Explain why the values compared are 10, 18 and 13. [[P2]]
+- **Skip the midpoint after a miss.** Compare target $x$ with value $a_m$ at index $m$. [[P3]]
+
+| Condition | Action |
+| --- | --- |
+| $x > a_m$ | $l = m+1$ |
+| $x < a_m$ | $r = m-1$ |
+| $x = a_m$ | Return $m$ |
+
+## Check your understanding
+Why compare once more when $l=r$? For 16 values, how many comparisons can a search take? [[P4]]
+
+> The interval still contains one value. For $n\ge 1$, the maximum is $\lfloor\log_2 n\rfloor+1$, which gives 5 for 16 values. [[P4]]`,
+    quiz:String.raw`## Try these first
+1. Look for 13 in $[2,4,7,10,13,18,21]$. Which values do you compare and what index do you return? [[P2]]
+2. When the target is smaller than the middle value, how should the right bound change? Why? [[P3]]
+3. Search the same array for 12. When do you know it is missing? [[P2]][[P4]]
+4. How does the worst case change when the array grows from 16 values to 32? [[P4]]
+
+## Answer key
+1. **10, 18, 13.** With zero-based indexing, 13 is at index 4. [[P2]]
+2. **$r=m-1$.** The midpoint and every value to its right are too large. [[P3]]
+3. **After three comparisons.** Check 10, 18 and 13. Now $l=4$ and $r=3$, so the interval is empty. [[P2]][[P4]]
+4. **One extra comparison.** The maximum rises from 5 to $\lfloor\log_2 32\rfloor+1=6$. [[P4]]`,
+    explain:String.raw`## How do you know which half to discard?
+Cover the values to the right of 10 on page 1. Could any of the four visible values be 13? [[P1]]
+
+No. The array is sorted, so every visible value is at most 10. The remaining values are 13, 18 and 21. Their middle value, 18, is too large. Discard 18 and 21. [[P2]]
+
+## Check the last candidate
+Both bounds are now 4. Because we include both endpoints, there are $4-4+1=1$ candidates left. Check index 4 to find the match. Only $l>r$ means there is nothing left to check. [[P3]][[P4]]`,
+    translate:String.raw`## 为什么顺序很重要
+在升序数组中查找 13。中间值为 10，左边的数也都比 13 小。排除下标 0 到 3 后，只留下标 4 到 6。[[P1]]
+
+## 查找 13
+数组为 $[2,4,7,10,13,18,21]$，下标从 0 开始。候选区间依次为 $[0,6]$、$[4,6]$ 和 $[4,4]$。先后比较 10、18 和 13，最终在下标 4 处找到目标。[[P2]]
+
+## 更新边界
+区间 $[l,r]$ 包含两个端点。取 $m=l+\lfloor(r-l)/2\rfloor$。目标较小时令 $r=m-1$，较大时令 $l=m+1$，相等时返回 $m$。[[P3]]
+
+## 停止条件
+当 $l>r$ 时，查找失败。对 $n\ge 1$，最多比较 $\lfloor\log_2 n\rfloor+1$ 次。元素数量为 1、2、4、8、16 时，最多分别比较 1、2、3、4、5 次。时间复杂度为 $O(\log n)$。[[P4]]`
+  };
+  const englishVisual=[
+    String.raw`## Start with the dark green cell
+The small numbers above the cells are indices. Index 3 holds the value 10. [[P1]]
+
+Reading from the left, we have $2<4<7<10<13$. This rules out all four indices under the grey bracket. The three green candidates remain. [[P1]]
+
+> If the target were 7, which indices would you keep? The first three, 0 through 2. [[P1]]`,
+    String.raw`## Read from top to bottom
+Count the active cells in each row. The search narrows from **7 to 3 to 1**. [[P2]]
+
+| Step | Midpoint | Comparison |
+| --- | --- | --- |
+| 1 | 3 | $13>10$, keep indices 4–6 |
+| 2 | 5 | $13<18$, keep index 4 |
+| 3 | 4 | $13=13$, the yellow cell matches |
+
+Return index 4. The final candidate still needs to be checked. [[P2]]`,
+    String.raw`## Find the midpoint
+The left index is $l$ and the right index is $r$. Halve the gap and round down. Add that distance to $l$. [[P3]]
+
+$$
+m=l+\left\lfloor\frac{r-l}{2}\right\rfloor
+$$
+
+For $l=4$ and $r=6$, the midpoint is $4+\lfloor 2/2\rfloor=5$. If the target is smaller than the value at index 5, set $r=4$. Only index 4 remains. [[P3]]
+
+## Choose a column
+For a smaller target, shrink the right bound. For a larger one, raise the left bound. The $-1$ and $+1$ skip the value you just tested. Return the index only on a match. [[P3]]`,
+    String.raw`## Why does the graph rise in steps?
+The horizontal axis counts elements. The vertical axis shows the maximum number of comparisons. Each flat stretch shares one maximum. [[P4]]
+
+$$
+C(n)=\lfloor\log_2 n\rfloor+1,\quad n\ge1
+$$
+
+For $8\le n<16$, the maximum is 4. At $n=16$ it rises to 5. [[P4]]
+
+> **Watch out** for the difference between a maximum and an actual search. Even with 16 values, you might find a match on the first comparison. [[P4]]`
+  ];
 
   const ink='#102f2b',leaf='#096c56',soft='#d6f1e6',paper='#fbfbf7',muted='#526b66';
   const yellow='#ffcf65',subtle='#e8ece8',white='#ffffff';
   const font='Arial, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
   function draw(canvas,n){
-    if(!Number.isInteger(n)||n<1||n>pages.length)throw RangeError('课件示例页码无效。');
+    if(!Number.isInteger(n)||n<1||n>pages.length)throw RangeError(tr('课件示例页码无效。','Invalid sample page number.'));
     canvas.width=1600;canvas.height=900;
     const ctx=canvas.getContext('2d');
     ctx.textBaseline='middle';ctx.lineCap='round';ctx.lineJoin='round';
@@ -156,45 +274,45 @@ $$
     }
     box(0,0,1600,900,paper);
     box(80,64,17,30,leaf,3);box(102,49,17,45,leaf,3);box(124,60,17,34,yellow,3);
-    label('算法基础    /    二分查找',168,73,32,leaf,700);
+    label(tr('算法基础    /    二分查找','Algorithms    /    Binary search'),168,73,32,leaf,700);
     for(let i=0;i<4;i++)box(1172+i*54,69,44,10,i<n?leaf:'#d5e0d9',5);
     label('0'+n+' / 04',1520,74,32,muted,600,'right');
-    label(pages[n-1].split('\n')[0],77,185,76,ink,700);
+    label(tr(pages,englishPages)[n-1].split('\n')[0],77,185,76,ink,700);
     if(n===1){
-      label('在升序数组中找 13，第一次比较能排除哪些位置？',80,287,42,muted);
+      label(tr('在升序数组中找 13，第一次比较能排除哪些位置？','Looking for 13, which indices can we rule out first?'),80,287,42,muted);
       const x=i=>180+i*206;
       values.forEach((_,i)=>center(i,x(i),392,32,muted,500));
       cells(436,4,6,3,84,206,139);
-      for(const [a,b,color,title] of [[0,3,muted,'排除 4 个位置'],[4,6,leaf,'保留 3 个位置']]){
+      for(const [a,b,color,title] of [[0,3,muted,tr('排除 4 个位置','Discard 4 indices')],[4,6,leaf,tr('保留 3 个位置','Keep 3 indices')]]){
         line([[x(a)-88,605],[x(a)-88,623],[x(b)+88,623],[x(b)+88,605]],color,4);
         center(title,(x(a)+x(b))/2,678,38,color);
       }
-      caption('中间值是 10。它和左侧的数都小于 13，下一轮只查右侧。');
+      caption(tr('中间值是 10。它和左侧的数都小于 13，下一轮只查右侧。','10 and everything to its left are too small. Search the right side.'));
     }else if(n===2){
-      label('下标从 0 开始。每一轮都在剩余区间里重新取中点。',80,287,42,muted);
+      label(tr('下标从 0 开始。每一轮都在剩余区间里重新取中点。','Start at index 0. Recalculate the midpoint after each step.'),80,287,42,muted);
       values.forEach((_,i)=>center(i,368+i*116,369,31,muted,500));
-      [[0,6,3,'13 > 10','向右'],[4,6,5,'13 < 18','向左'],[4,4,4,'13 = 13','命中']].forEach(([l,r,m,check,next],i)=>{
+      [[0,6,3,'13 > 10',tr('向右','Right')],[4,6,5,'13 < 18',tr('向左','Left')],[4,4,4,'13 = 13',tr('命中','Match')]].forEach(([l,r,m,check,next],i)=>{
         const y=409+i*110;
-        label('第 '+(i+1)+' 轮',82,y+45,39,ink,700);
+        label(tr('第 '+(i+1)+' 轮','Step '+(i+1)),82,y+45,39,ink,700);
         cells(y,l,r,m,317,116,90,i===2);
         label(check,1171,y+46,43,ink,600);
         label(next,1518,y+45,41,leaf,700,'right');
       });
-      caption('候选位置从 7 个减到 3 个，再减到 1 个。第 3 轮返回下标 4。');
+      caption(tr('候选位置从 7 个减到 3 个，再减到 1 个。第 3 轮返回下标 4。','7 candidates become 3, then 1. The third step returns index 4.'));
     }else if(n===3){
-      label('在闭区间 [left, right] 内取中点，下标向下取整。',80,287,42,muted);
+      label(tr('在闭区间 [left, right] 内取中点，下标向下取整。','Include both endpoints of [left, right]. Round the midpoint down.'),80,287,42,muted);
       box(80,355,1440,146,soft,18);
       center('mid  =  left  +  ⌊ (right − left) / 2 ⌋',800,430,61,leaf);
-      [['目标较小','right = mid − 1'],['相等','返回 mid'],['目标较大','left = mid + 1']].forEach(([condition,action],i)=>{
+      [[tr('目标较小','Target is smaller'),'right = mid − 1'],[tr('相等','Match'),tr('返回 mid','Return mid')],[tr('目标较大','Target is larger'),'left = mid + 1']].forEach(([condition,action],i)=>{
         const x=315+485*i;
         center(condition,x,579,37,muted,600);
         if(i===1)box(x-155,624,310,77,yellow,12);
         center(action,x,665,48);
         if(i<2)line([[x+242,556],[x+242,693]],'#ccd7d1',3);
       });
-      caption('中点已经检查过。未命中时，下一轮一定要跳过这个位置。');
+      caption(tr('中点已经检查过。未命中时，下一轮一定要跳过这个位置。','After a miss, skip the midpoint you just checked.'));
     }else{
-      label('元素数量翻倍，最坏情况下只多比较一次。',80,287,42,muted);
+      label(tr('元素数量翻倍，最坏情况下只多比较一次。','Doubling the array adds one comparison in the worst case.'),80,287,42,muted);
       const x=n=>160+(n-1)*54,y=t=>647-(t-1)*65;
       for(let t=1;t<=5;t++){
         line([[x(1),y(t)],[x(16),y(t)]],'#d4dfda',3);
@@ -208,16 +326,20 @@ $$
         point(px,py,14,leaf);point(px,py,8,yellow);
         center(count,px,696,30,muted,600);
       }
-      label('比较次数',82,343,29,muted);
-      label('元素数 n',699,695,30,muted);
+      label(tr('比较次数','Comparisons'),82,343,29,muted);
+      label(tr('元素数 n','Size n'),699,695,30,muted);
       box(1040,358,480,350,soft,20);
-      center('最多比较次数',1280,422,38,leaf,600);
+      center(tr('最多比较次数','Max comparisons'),1280,422,38,leaf,600);
       center('⌊log₂ n⌋ + 1',1280,509,58,ink);
       line([[1102,571],[1458,571]],'#9fcebb',3);
       center('n ≥ 1     ·     O(log n)',1280,636,38,leaf,600);
-      caption('当 left > right 时，区间里没有候选位置，查找失败。');
+      caption(tr('当 left > right 时，区间里没有候选位置，查找失败。','When left > right, no candidates remain. The search fails.'));
     }
     return canvas;
   }
-  return {pages,samples,draw,visual};
+  return {
+    get pages(){return tr(pages,englishPages);},
+    get samples(){return tr(samples,englishSamples);},
+    draw,visual:n=>tr(visual,englishVisual)[n-1]
+  };
 })();

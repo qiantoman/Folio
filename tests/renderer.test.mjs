@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {deflateRawSync} from 'node:zlib';
 
 const read=name=>readFileSync(new URL('../client/'+name,import.meta.url),'utf8');
-const source=['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','temml.min.js','notes.js','lesson.js','viewer.js','deck.js','skills.js','main.js'].map(read).join('\n');
+const source=['messages.js','icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','temml.min.js','notes.js','lesson.js','viewer.js','deck.js','skills.js','main.js'].map(read).join('\n');
 function renderer(){
   const nodes=new Map(),uiEvents={},download=[];
   const get=id=>{
@@ -239,7 +239,7 @@ async function projectUI(t,files,settings={}){
   live.document.documentElement.hasAttribute=()=>false;
   const html=await (await fetch(server.origin)).text();
   const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
-  assert.deepEqual(scripts,['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','temml.min.js','notes.js','lesson.js','viewer.js','deck.js','skills.js','main.js']);
+  assert.deepEqual(scripts,['messages.js','icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','temml.min.js','notes.js','lesson.js','viewer.js','deck.js','skills.js','main.js']);
   await run(scripts.map(read).join('\n'));
   await run("preference({provider:'ollama',model:'local'})");
   await run("runEvent('mode','github')");
@@ -1019,4 +1019,79 @@ test('Only requested pages are rasterized for attachments, failed rendering neve
   await assert.rejects(run("SlideViewer.attachments({get:()=>{throw Error('image unavailable')}},[1],new AbortController().signal)"),/image unavailable/);
   await assert.rejects(run("let ac=new AbortController();ac.abort();SlideViewer.attachments(view,[1],ac.signal)"),/abort/i);
   assert.equal(run("seen.join()"),'2,5');
+});
+
+test('Changing locale preserves drafts and output language, including in history and in slide examples',async()=>{
+  const {context,get,run,uiEvents}=renderer(),page=get('#content');
+  const change=value=>uiEvents.change({target:{id:'uiLanguage',value}});
+  await run("runEvent('mode','text')");
+  uiEvents.input({target:{id:'typed',value:'研究草稿 <tag>'}});
+  await change('en');
+  assert.equal(context.document.documentElement.lang,'en');
+  assert.match(get('#homeNav').innerHTML,/Workspace/);
+  assert.match(get('#model').innerHTML,/Offline preview/);
+  assert.match(page.innerHTML,/研究草稿 &lt;tag&gt;/);
+  assert.match(page.innerHTML,/Answer language/);
+  assert.equal(run('prefs.language'),'简体中文');
+  await run("runEvent('example')");
+  await run("runEvent('execute','explain')");
+  assert.match(run('result.turns[0].answer'),/^## Why .*\nIn a sorted/);
+  await run("runEvent('home')");
+  await run("runEvent('deck-example')");
+  await run("runEvent('execute','slides')");
+  await run("runEvent('deck-jump','3')");
+  await run("runEvent('deck-text')");
+  await change('zh-CN');
+  assert.equal(run('result.slideView.current'),3);
+  assert.equal(run('result.slideView.textMode'),true);
+  assert.equal(run('result.turns[0].answer'),run('Lesson.samples.summary'));
+  await run("runEvent('history')");
+  get('#search').value='résumé';
+  await change('en');
+  assert.equal(get('#search').value,'résumé');
+  assert.match(page.innerHTML,/Search history/);
+});
+test('Reading preferences expose four sizes and three weights and reset without changing locale or theme',async()=>{
+  const {run,get,context}=renderer(),data=context.document.documentElement.dataset;
+  await run("switchInterface('en')");
+  await run("runEvent('theme')");
+  await run("runEvent('type-settings')");
+  const panel=get('#dialog');
+  assert.match(panel.innerHTML,/Reading preferences/);
+  assert.equal(panel.innerHTML.match(/data-act="type-size"/g).length,4);
+  assert.equal(panel.innerHTML.match(/data-act="type-weight"/g).length,3);
+  await run("runEvent('type-size','21')");
+  await run("runEvent('type-weight','600')");
+  await run("runEvent('type-size','100')");
+  assert.equal(data.fontSize,'21');
+  assert.equal(data.fontWeight,'600');
+  await run("runEvent('type-reset')");
+  assert.equal(data.fontSize,'17');
+  assert.equal(data.fontWeight,'500');
+  assert.equal(run('prefs.theme'),'dark');
+  assert.equal(run('prefs.uiLanguage'),'en');
+});
+test('Local server stores only valid display preferences. Repainting an answer does not resubmit material',async t=>{
+  const {run,get,sent,uiEvents}=await projectUI(t,project);
+  await run("runEvent('execute','explain')");
+  const answer=run('result.turns[0].answer');
+  get('#ask').value='What happens next?';
+  await uiEvents.change({target:{id:'uiLanguage',value:'en'}});
+  await run("runEvent('type-settings')");
+  await run("runEvent('type-size','19')");
+  await run("runEvent('type-weight','400')");
+  await run("runEvent('close')");
+  await run("api('preferences',{fontSize:-1,fontWeight:'bold',uiLanguage:'invalid'})");
+  const {prefs}=await run("api('init')");
+  assert.equal(prefs.uiLanguage,'en');
+  assert.equal(prefs.language,'简体中文');
+  assert.equal(prefs.fontSize,19);
+  assert.equal(prefs.fontWeight,400);
+  assert.match(get('#homeNav').innerHTML,/Workspace/);
+  assert.equal(get('#ask').value,'What happens next?');
+  assert.equal(run('result.turns[0].answer'),answer);
+  assert.equal(sent.length,1);
+  const response=await fetch(run("location.origin")+'/auth/complete').then(res=>res.text());
+  assert.match(response,/Sign-in complete/);
+  assert.doesNotMatch(response,/\p{Script=Han}/u);
 });

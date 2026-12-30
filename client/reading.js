@@ -3,6 +3,7 @@
 // A reading route can only point into the frozen, line-addressed snapshot.
 // This module returns text, never HTML. It has no access to a live repository.
 globalThis.folioReading=(()=>{
+  const tr=(zh,en)=>globalThis.FolioEnglish?en:zh;
   const empty=()=>({steps:[],skipped:0});
   const list=v=>Array.isArray(v)?v:[];
   function positive(v){
@@ -111,7 +112,7 @@ globalThis.folioReading=(()=>{
     }
     symbols.sort((a,b)=>a.start-b.start);
     const main=symbols.find(s=>s.name==='main')||symbols.find(s=>entryName.test(s.name));
-    const entry=node?.role==='入口';
+    const entry=node?.isEntry??(node?.role==='入口');
     const priority=doc?-10:entry?5:main?4:entryPath.test(file.path)?3:symbols.length?2:1;
     return {...file,doc,main,symbols,priority,node,entry,links:[]};
   }
@@ -155,7 +156,7 @@ globalThis.folioReading=(()=>{
     return {start,end:Math.min(file.last,start+9)};
   }
   function sentence(s){
-    return !s||/[。.!?！？]$/u.test(s)?s:s+'。';
+    return !s||/[。.!?！？]$/u.test(s)?s:s+tr('。','. ');
   }
   // Base a local reading question on an actual statement in the excerpt.
   // Keep it a question: this offline index does not infer runtime behavior.
@@ -163,41 +164,42 @@ globalThis.folioReading=(()=>{
     for(let n=start;n<=end;n++){
       const row=file.line(n).trimStart();
       if(/^(?:if|elif|switch|match)\b/.test(row))return [
-        '第 '+n+' 行的条件如何影响 '+name+' 接下来的执行？',
-        '试着选两个会进入不同分支的输入，对照各自的输出或状态变化。'];
+        tr(`第 ${n} 行的条件如何影响 ${name} 接下来的执行？`,`How does the condition on line ${n} affect the next step in ${name}?`),
+        tr('试着选两个会进入不同分支的输入，对照各自的输出或状态变化。','Pick two inputs that take different branches. Compare the outputs or the state after each branch.')];
       if(/^(?:for|while)\b/.test(row))return [
-        '第 '+n+' 行的循环何时结束？',
-        '手动跟踪前两轮，比较每轮开始和结束时变量的值。'];
+        tr(`第 ${n} 行的循环何时结束？`,`When does the loop on line ${n} stop?`),
+        tr('手动跟踪前两轮，比较每轮开始和结束时变量的值。','Trace the first two iterations. Compare each variable before and after each pass.')];
       if(/^return\b\s*[^\s;})#]/.test(row))return [
-        name+' 在第 '+n+' 行返回的值是如何计算的？',
-        '从返回表达式往前读，逐个找出其中的参数、变量或函数调用。'];
+        tr(`${name} 在第 ${n} 行返回的值是如何计算的？`,`How does ${name} compute the value returned on line ${n}?`),
+        tr('从返回表达式往前读，逐个找出其中的参数、变量或函数调用。','Work backwards from the return expression. Trace each parameter, variable and function call.')];
     }
-    return ['哪些数据进入了 '+name+'，它又把结果交给了谁？',
-      '用一个具体输入走过函数体，记录参数的用途和执行前后的变化。'];
+    return [tr(`哪些数据进入了 ${name}，它又把结果交给了谁？`,`What goes into ${name}, and who uses its result?`),
+      tr('用一个具体输入走过函数体，记录参数的用途和执行前后的变化。','Try one input. Follow each parameter through the function and record what changes.')];
   }
   function chapter(file,symbol,link,first){
     const range=symbol||excerpt(file),start=range.start,end=Math.min(start+39,range.end);
     const name=symbol?brief(symbol.name,36):base(file.path);
     const role=brief(file.node?.role,14);
-    const prefix=link?base(link.from.path)+' 第 '+link.line+' 行'+(link.call?'调用了 '+name+'。':'引入了 '+base(file.path)+'。'):'';
+    const prefix=link?base(link.from.path)+tr(` 第 ${link.line} 行`,` (line ${link.line}) `)+
+      (link.call?tr('调用了 ','calls ')+name:tr('引入了 ','imports ')+base(file.path))+tr('。','. '):'';
     let title,goal,explanation;
     if(file.doc){
-      title='阅读 '+name;
-      goal='找出文档承诺的输入和预期结果。';
-      explanation='先记下一个使用示例和关键术语。这里仅有文档，具体执行过程还需要对照源文件。';
+      title=tr('阅读 ','Read ')+name;
+      goal=tr('找出文档承诺的输入和预期结果。','What inputs and results does the documentation describe?');
+      explanation=tr('先记下一个使用示例和关键术语。这里仅有文档，具体执行过程还需要对照源文件。','Note one usage example and the key terms. Check the source files to see how the program implements them.');
     }else if(symbol?.kind==='class'){
-      title='看 '+name+' 保存了什么';
-      goal='分清初始化时设置的字段与后续会变化的状态。';
-      explanation=prefix+sentence(symbol.summary)+'从类定义和初始化方法开始，再找一个会修改这些字段的方法。';
+      title=tr('看 '+name+' 保存了什么','What does '+name+' store?');
+      goal=tr('分清初始化时设置的字段与后续会变化的状态。','Which fields are set at initialization? Which change later?');
+      explanation=prefix+sentence(symbol.summary)+tr('从类定义和初始化方法开始，再找一个会修改这些字段的方法。','Read the class definition and initializer. Find a method that modifies these fields.');
     }else if(symbol){
-      title=first?'从 '+name+' 开始':link?.call?'跟进 '+name:'阅读 '+name;
+      title=first?tr('从 '+name+' 开始','Start with '+name):link?.call?tr('跟进 ','Follow ')+name:tr('阅读 ','Read ')+name;
       const [question,hint]=focus(file,name,start,end);
       goal=question;
       explanation=prefix+sentence(symbol.summary)+hint;
     }else{
-      title=first&&file.entry?'从 '+name+' 开始':(role&&role!=='源码模块'?role+' · ':'查看 ')+name;
-      goal='区分依赖声明与真正执行的语句。';
-      explanation=prefix+'从选段第一处有效语句开始，标出用到的变量，再找它们的来源和去向。';
+      title=first&&file.entry?tr('从 '+name+' 开始','Start with '+name):(role&&role!==tr('源码模块','Source')?role+' · ':tr('查看 ','Inspect '))+name;
+      goal=tr('区分依赖声明与真正执行的语句。','Which statements declare dependencies, and which do the work?');
+      explanation=prefix+tr('从选段第一处有效语句开始，标出用到的变量，再找它们的来源和去向。','Find the first statement in the excerpt. Identify its variables and trace where their values come from and where they go.');
     }
     return {title:brief(title,56),path:file.path,start,end,goal,explanation:brief(explanation,480)};
   }
@@ -230,9 +232,10 @@ globalThis.folioReading=(()=>{
           if(!i&&next?.call&&symbol&&next.line>=symbol.start+40&&next.line<=symbol.end&&steps.length<6){
             const start=Math.max(symbol.start+40,next.line-4),end=Math.min(symbol.end,next.line+10);
             const names=links.filter(l=>l.call&&l.line>=start&&l.line<=end).slice(0,3).map(l=>l.symbol.name);
-            include(file,{path:file.path,start,end,title:'跟踪 '+brief(symbol.name,36)+' 的调用',
-              goal:'调用时传入了哪些参数？返回值接下来在哪里使用？',
-              explanation:'在这一段中找到 '+brief(names.join('、'),110)+'，对照各自的函数定义，跟踪数据如何跨文件传递。'});
+            include(file,{path:file.path,start,end,title:tr('跟踪 '+brief(symbol.name,36)+' 的调用','Trace calls from '+brief(symbol.name,36)),
+              goal:tr('调用时传入了哪些参数？返回值接下来在哪里使用？','Which arguments are passed in? Where is the result used?'),
+              explanation:tr('在这一段中找到 ','Find ')+brief(names.join(tr('、',', ')),110)+
+                tr('，对照各自的函数定义，跟踪数据如何跨文件传递。',' in this excerpt. Check each definition and trace how values move between files.')});
           }
           const call=!i&&localCall(file,symbol);
           if(call)include(file,chapter(file,call.symbol,call,false));

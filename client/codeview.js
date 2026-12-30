@@ -3,6 +3,7 @@
 // Source is data: no markup from the repository is ever interpreted. Only line
 // numbers and fixed token classes can appear in generated attributes.
 globalThis.folioCode=(()=>{
+  const tr=(zh,en)=>globalThis.FolioEnglish?en:zh;
   const pageSize=600;
   const entities={'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'};
   const escape=text=>text.replace(/[&<>"']/g,c=>entities[c]);
@@ -94,8 +95,8 @@ globalThis.folioCode=(()=>{
     const style=styleFor(path),state={close:'',budget:9000};
     const pager=(id,label)=>'<button type="button" class="fc-more" data-act="repo-page" data-id="'+id+'" aria-label="'+label+'"></button>';
     const width=last>=100000?' fc-huge':last>=1000?' fc-wide':'';
-    let out='<div class="folio-code'+width+'" tabindex="0" role="region" aria-label="源代码，第 '+from+' 至 '+to+' 行" dir="ltr">';
-    if(from>first)out+=pager(from-1,'↑ 上方还有 '+(from-first)+' 行');
+    let out='<div class="folio-code'+width+'" tabindex="0" role="region" aria-label="'+tr('源代码，第 '+from+' 至 '+to+' 行','Source code, lines '+from+' to '+to)+'" dir="ltr">';
+    if(from>first)out+=pager(from-1,tr('↑ 上方还有 '+(from-first)+' 行','↑ Show earlier lines ('+(from-first)+')'));
     out+='<div class="fc-sheet">';
     for(let n=first;n<=to;n++){
       const text=lines[n-first];
@@ -105,11 +106,11 @@ globalThis.folioCode=(()=>{
       }
       const active=!!a&&n>=low&&n<=high;
       out+='<div class="fc-line'+(active?' is-selected':'')+'" data-line="'+n+'">'+
-        '<button type="button" class="fc-number" data-act="repo-line" data-id="'+n+'" aria-label="选择第 '+n+' 行" aria-pressed="'+active+'"></button>'+
+        '<button type="button" class="fc-number" data-act="repo-line" data-id="'+n+'" aria-label="'+tr('选择第 '+n+' 行','Select line '+n)+'" aria-pressed="'+active+'"></button>'+
         '<span class="fc-text">'+paint(text,style,state,true)+'</span></div>';
     }
     out+='</div>';
-    if(to<last)out+=pager(to+1,'↓ 下方还有 '+(last-to)+' 行');
+    if(to<last)out+=pager(to+1,tr('↓ 下方还有 '+(last-to)+' 行','↓ Show more lines ('+(last-to)+')'));
     return out+'</div>';
   };
 })();

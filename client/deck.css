@@ -132,6 +132,15 @@ dialog:has(.deckZoom){padding:0;width:96vw;max-width:96vw;height:94dvh;max-heigh
 #deckImageRange{width:100%;padding:8px 11px;font-size:13px;min-height:36px}
 .readPicture small{font-size:11px;opacity:.84;font-weight:400}
 .deckFoot .readPicture small{display:none}
+:root:lang(en) .pageSwitch button{padding-inline:6px}
+:root:lang(en) .slideOptions button{white-space:normal;line-height:1.3}
+:root:lang(en) .deckSettings .readPicture{flex-wrap:wrap;row-gap:1px}
+:root:lang(en) .slideNav{flex-wrap:wrap}
+@media(max-width:420px){
+ :root:lang(en) .slideNav{gap:3px;padding-inline:6px}
+ :root:lang(en) .pageSwitch button{padding-inline:4px;min-width:0}
+ :root:lang(en) .slideNav span:first-of-type{min-width:48px}
+}
 .askSlide{display:inline-flex;flex:none;align-items:center;gap:4px;cursor:pointer;white-space:nowrap;color:var(--muted);font-size:12px}
 .reader:has(#deckReaderPage) .askSlide input{width:14px;height:14px;padding:0;flex:none;accent-color:var(--green);margin:0}
 @media(max-width:480px){

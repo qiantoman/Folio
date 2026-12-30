@@ -2,6 +2,7 @@
 
 // Skill instructions are plain text. Only the name appears on the workbench.
 const Skills=(()=>{
+  const tr=(zh,en)=>globalThis.FolioEnglish?en:zh;
   const nameLimit=24,promptLimit=16000;
   const nameKey=name=>name.normalize('NFKC').toLowerCase();
   let items=[],editing=null,confirming=false,saving=false,using=false;
@@ -10,18 +11,18 @@ const Skills=(()=>{
     items=Array.isArray(skills)?skills.filter(s=>typeof s?.id==='string'&&s.id&&typeof s.name==='string'&&typeof s.prompt==='string'):[];
   }
   function toolbar(){
-    return `<button class="textbtn skillAdd" data-act="skill-add" aria-haspopup="dialog">${icon('Plus')}添加 Skill</button>`;
+    return `<button class="textbtn skillAdd" data-act="skill-add" aria-haspopup="dialog">${icon('Plus')}${tr('添加 Skill','Add Skill')}</button>`;
   }
   function buttons(disabled=false){
     if(!items.length)return '';
-    return `<section class="skillCards" aria-label="我的 Skill">${items.map(s=>{
+    return `<section class="skillCards" aria-label="${tr('我的 Skill','My Skills')}">${items.map(s=>{
       const id=esc(s.id),name=esc(s.name),off=disabled?'disabled':'';
       return `<div class="surface skillCard">
         <button class="skillUse" data-act="skill-use" data-id="${id}" title="${name}" ${off}>
           <span class="badge custom">${icon('Sparkles')}</span><bdi>${name}</bdi>
         </button>
         <button class="iconbtn skillEdit" data-act="skill-edit" data-id="${id}" aria-haspopup="dialog"
-          aria-label="编辑 ${name}" title="编辑 ${name}" ${off}>${icon('PenLine')}</button>
+          aria-label="${tr('编辑','Edit')} ${name}" title="${tr('编辑','Edit')} ${name}" ${off}>${icon('PenLine')}</button>
       </div>`;
     }).join('')}</section>`;
   }
@@ -40,30 +41,30 @@ const Skills=(()=>{
   function open(skill=null){
     editing=skill;confirming=false;panel='skill';
     modal(`<fieldset id="skillEditor" aria-labelledby="skillTitle">
-      <div class="sectionhead"><h2 id="skillTitle">${skill?'编辑':'添加'} Skill</h2>
-        <button class="iconbtn" data-act="skill-close" aria-label="关闭">${icon('X')}</button>
+      <div class="sectionhead"><h2 id="skillTitle">${skill?tr('编辑 Skill','Edit Skill'):tr('添加 Skill','Add Skill')}</h2>
+        <button class="iconbtn" data-act="skill-close" aria-label="${tr('关闭','Close')}">${icon('X')}</button>
       </div>
       <div id="skillFields">
-        <label for="skillName">按钮名称</label>
-        <input id="skillName" placeholder="例如，错题教练" maxlength="${nameLimit}" autocomplete="off" autofocus>
+        <label for="skillName">${tr('按钮名称','Button name')}</label>
+        <input id="skillName" placeholder="${tr('例如，错题教练','For example, Study coach')}" maxlength="${nameLimit}" autocomplete="off" autofocus>
         <div class="skillPromptHead">
-          <label for="skillPrompt">Skill 指令</label><span id="skillCount"></span>
+          <label for="skillPrompt">${tr('Skill 指令','Instructions')}</label><span id="skillCount"></span>
         </div>
         <textarea id="skillPrompt" aria-describedby="skillCount skillNote" spellcheck="false" autocomplete="off"
-          placeholder="粘贴完整的 SKILL.md 或直接写下指令。&#10;&#10;例如，选出两个最容易混淆的概念，用同一道例题说明区别，再问我一道变式题。"></textarea>
-        <p id="skillNote">${preview?'离线预览仅临时保存，刷新页面后会清空。':
-          '保存在本机。使用时，指令会和资料一起发送给所选模型。'}Folio 仅读取文字，不运行脚本。</p>
+          placeholder="${tr('粘贴完整的 SKILL.md 或直接写下指令。&#10;&#10;例如，选出两个最容易混淆的概念，用同一道例题说明区别，再问我一道变式题。','Paste your SKILL.md or write instructions.&#10;&#10;For example, pick two concepts that are easy to confuse. Use one example to show how they differ, then quiz me on a new case.')}"></textarea>
+        <p id="skillNote">${preview?tr('离线预览仅临时保存，刷新页面后会清空。','Offline previews keep Skills until you refresh.'):
+          tr('保存在本机。使用时，指令会和资料一起发送给所选模型。','Saved on this device. When you use a Skill, its instructions and your material go to your selected model.')}${tr('Folio 仅读取文字，不运行脚本。',' Folio reads text only. It never runs scripts.')}</p>
         <div class="actions">
-          ${skill?`<button class="textbtn danger" data-act="skill-delete">${icon('Trash2')}删除</button>`:''}
-          <button class="secondary" data-act="skill-close">取消</button>
-          <button class="primary" id="skillSave" data-act="skill-save">${skill?'保存修改':'保存 Skill'}</button>
+          ${skill?`<button class="textbtn danger" data-act="skill-delete">${icon('Trash2')}${tr('删除','Delete')}</button>`:''}
+          <button class="secondary" data-act="skill-close">${tr('取消','Cancel')}</button>
+          <button class="primary" id="skillSave" data-act="skill-save">${skill?tr('保存修改','Save changes'):tr('保存 Skill','Save Skill')}</button>
         </div>
       </div>
       ${skill?`<div id="skillConfirm" hidden>
-        <p>确定删除「<bdi>${esc(skill.name)}</bdi>」？按钮将被移除，已保存的历史记录仍保留原指令。</p>
+        <p>${tr('确定删除「','Delete “')}<bdi>${esc(skill.name)}</bdi>${tr('」？按钮将被移除，已保存的历史记录仍保留原指令。','”? Your history keeps the original instructions.')}</p>
         <div class="actions">
-          <button class="secondary" id="skillKeep" data-act="skill-cancel-delete">取消</button>
-          <button class="primary" id="skillRemove" data-act="skill-confirm-delete">确认删除</button>
+          <button class="secondary" id="skillKeep" data-act="skill-cancel-delete">${tr('取消','Cancel')}</button>
+          <button class="primary" id="skillRemove" data-act="skill-confirm-delete">${tr('确认删除','Delete Skill')}</button>
         </div>
       </div>`:''}
       <div id="skillError" class="hint" role="alert" hidden></div>
@@ -81,7 +82,7 @@ const Skills=(()=>{
     confirming=show;error();
     $('#skillFields').hidden=show;
     $('#skillConfirm').hidden=!show;
-    $('#skillTitle').textContent=show?'删除 Skill？':'编辑 Skill';
+    $('#skillTitle').textContent=show?tr('删除 Skill？','Delete Skill?'):tr('编辑 Skill','Edit Skill');
     $(show?'#skillKeep':'[data-act="skill-delete"]').focus();
   }
   function close(){
@@ -98,23 +99,24 @@ const Skills=(()=>{
     if(!remove){
       const name=$('#skillName'),prompt=$('#skillPrompt');
       data.name=name.value.trim();data.prompt=prompt.value;
-      if(!data.name||data.name.length>nameLimit)return error('请填写 1 到 24 个字符的按钮名称。',name);
-      if(/[\x00-\x1f\x7f]/.test(data.name))return error('名称中含有控制字符，请删除后重试。',name);
-      if(items.some(s=>s.id!==data.id&&nameKey(s.name)===nameKey(data.name)))return error('已有同名 Skill，请换个名称。',name);
-      if(!data.prompt.trim())return error('请填写 Skill 指令。',prompt);
-      if(data.prompt.includes('\0'))return error('指令中含有空字符，请粘贴纯文本。',prompt);
-      if(data.prompt.length>promptLimit)return error('指令超过 16,000 个字符，请缩短后再保存。',prompt);
+      if(!data.name||data.name.length>nameLimit)return error(tr('请填写 1 到 24 个字符的按钮名称。','Enter a name between 1 and 24 characters.'),name);
+      if(/[\x00-\x1f\x7f]/.test(data.name))return error(tr('名称中含有控制字符，请删除后重试。','Remove control characters from the name.'),name);
+      if(items.some(s=>s.id!==data.id&&nameKey(s.name)===nameKey(data.name)))return error(tr('已有同名 Skill，请换个名称。','A Skill already uses that name. Choose another.'),name);
+      if(!data.prompt.trim())return error(tr('请填写 Skill 指令。','Enter instructions for this Skill.'),prompt);
+      if(data.prompt.includes('\0'))return error(tr('指令中含有空字符，请粘贴纯文本。','The instructions contain a null character. Paste plain text.'),prompt);
+      if(data.prompt.length>promptLimit)return error(tr('指令超过 16,000 个字符，请缩短后再保存。','Shorten the instructions to 16,000 characters or fewer.'),prompt);
     }
     error();
     const form=$('#skillEditor'),button=$(remove?'#skillRemove':'#skillSave'),label=button.textContent;
-    saving=true;form.disabled=true;button.textContent=remove?'正在删除…':'正在保存…';
+    saving=true;form.disabled=true;button.textContent=remove?tr('正在删除…','Deleting…'):tr('正在保存…','Saving…');
     const action=remove?'skill-delete':'skill-save';
     let updated;
     try{
       updated=preview?temporary(data,remove):(await api(action,data)).skills;
-      if(!Array.isArray(updated))throw new Error('未收到更新后的 Skill 列表，请重试。');
+      if(!Array.isArray(updated))throw new Error(tr('未收到更新后的 Skill 列表，请重试。','Could not refresh your Skills. Try again.'));
     }catch(e){
-      error(e.message||'操作失败，请重试。');return;
+      const message=typeof Messages==='undefined'?e.message:Messages.local(e.message);
+      error(message||tr('操作失败，请重试。','Something went wrong. Try again.'));return;
     }finally{
       saving=false;form.disabled=false;button.textContent=label;
     }
@@ -122,7 +124,7 @@ const Skills=(()=>{
     init(updated);close();home();
     const target=remove?null:Array.from(document.querySelectorAll('[data-act="skill-use"]')).find(b=>b.dataset.id===selected);
     (target||$('[data-act="skill-add"]'))?.focus();
-    toast(remove?'已删除 Skill':preview?'已临时保存，刷新页面后会清空':'已保存 Skill');
+    toast(remove?tr('已删除 Skill','Skill deleted'):preview?tr('已临时保存，刷新页面后会清空','Saved until you refresh this page'):tr('已保存 Skill','Skill saved'));
   }
   async function handle(act,id){
     if(saving||using)return;
@@ -137,12 +139,12 @@ const Skills=(()=>{
       return;
     }
     if(act==='skill-add'){
-      if(items.length>=30)return toast('最多保存 30 个 Skill，请先删除不用的 Skill。');
+      if(items.length>=30)return toast(tr('最多保存 30 个 Skill，请先删除不用的 Skill。','You can save 30 Skills. Delete one to make room.'));
       return open();
     }
     if(act!=='skill-edit'&&act!=='skill-use')return;
     const skill=get(id);
-    if(!skill)return toast('找不到这个 Skill，请刷新后再试。');
+    if(!skill)return toast(tr('找不到这个 Skill，请刷新后再试。','Skill not found. Refresh the page and try again.'));
     if(act==='skill-edit')return open(skill);
     using=true;
     try{return await runCustom(skill);}finally{using=false;}

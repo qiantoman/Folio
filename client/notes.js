@@ -135,7 +135,7 @@ const Notes=(()=>{
       if(line.startsWith('>')){
         const group=[line.slice(1).trim()];
         while(/^\s*>/.test(lines[i]))group.push(lines[i++].trim().slice(1).trim());
-        const warn=/^(?:\*\*)?(?:易错|误区|注意|警告|陷阱|Warning|Caution)/i.test(group[0]);
+        const warn=/^(?:\*\*)?(?:易错|误区|注意|警告|陷阱|Warning|Caution|Watch out|Pitfall|Common mistake)/i.test(group[0]);
         html+='<blockquote'+(warn?' class="noteCaution"':'')+'>'+group.map(t=>inline(t)).join('<br>')+'</blockquote>';continue;
       }
       const end=line.startsWith('$$')?'$$':line.startsWith('\\[')?'\\]':'';

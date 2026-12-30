@@ -3,8 +3,9 @@
 // A bounded walk over a frozen excerpt. Recognise a small expression grammar
 // only: no application functions, properties or external inputs are accessed.
 globalThis.folioWalk=(()=>{
+  const tr=(zh,en)=>globalThis.FolioEnglish?en:zh;
   const list=x=>Array.isArray(x)?x:[];
-  const label=x=>x===undefined?'未知':String(x);
+  const label=x=>x===undefined?tr('未知','unknown'):String(x);
   const brief=s=>s.length>80?s.slice(0,79)+'…':s;
   const integer=x=>Number.isInteger(x)&&Math.abs(x)<=2147483647?x:undefined;
   const id=/^[A-Za-z_$][\w$]{0,79}$/;
@@ -133,7 +134,7 @@ globalThis.folioWalk=(()=>{
         &&row(s.line).match(/[\w$]+/g)?.includes(s.name));
       const first=rows.findIndex(line=>line.trim()&&!preamble.test(line.trim()));
       if(first<0)continue;
-      files.set(p.path,{path:p.path,first:p.start+first,last,total:p.total,row,display,guard,afterDefinition,py,js,symbols,entry:node?.role==='入口'});
+      files.set(p.path,{path:p.path,first:p.start+first,last,total:p.total,row,display,guard,afterDefinition,py,js,symbols,entry:node?.isEntry??(node?.role==='入口')});
     }
     return files;
   }
@@ -165,7 +166,8 @@ globalThis.folioWalk=(()=>{
 
   return function folioWalk(snapshot,graph){
     const files=collect(snapshot,graph),edges=list(graph?.edges).slice(0,256);
-    const steps=[],stack=[],stop={},result={input:'未找到确定的输入',steps,truncated:false};
+    const missingInput=tr('未找到确定的输入','Input is unknown');
+    const steps=[],stack=[],stop={},result={input:missingInput,steps,truncated:false};
     const anchor=snapshot?.anchor,a=files.get(anchor?.path);
     const picked=anchor!=null;
     if(picked&&(!a||!Number.isInteger(anchor.line)||!a.row(anchor.line).trim()||preamble.test(a.row(anchor.line).trim())))return result;
@@ -206,7 +208,7 @@ globalThis.folioWalk=(()=>{
       steps.push({kind,path:f.path,start:n,end:n,title,explanation,stack:[...stack],changes});
     }
     function uncertain(f,n,why){
-      add('unknown',f,n,'这里需要运行时信息',why);
+      add('unknown',f,n,tr('这里需要运行时信息','Runtime information needed'),why);
       result.truncated=true;throw stop;
     }
     function resolve(f,n,name){
@@ -233,27 +235,27 @@ globalThis.folioWalk=(()=>{
         params.slice(0,8).forEach((part,i)=>{
           const key=part.split(/[:=]/)[0].match(/[A-Za-z_$][\w$]*/g)?.at(-1);
           if(!key||!id.test(key))return;
-          vars.set(key,args[i]);changes.push({name:key,before:'未绑定',after:label(args[i])});
+          vars.set(key,args[i]);changes.push({name:key,before:tr('未绑定','unbound'),after:label(args[i])});
         });
       }
-      if(!depth&&callback)result.input='假设命令行框架选择了 main 回调，具体启动参数未知。';
+      if(!depth&&callback)result.input=tr('假设命令行框架选择了 main 回调，具体启动参数未知。','Assume the CLI framework calls main. The launch arguments are unknown.');
       const bindings=changes.map(c=>c.name+' = '+c.after).join('，');
-      add(depth?'enter':'entry',f,start,(depth?'进入 ':'从 ')+name+(depth?'':' 开始'),
-        !depth&&callback?result.input:bindings?'参数绑定为 '+bindings+'。':'从这行开始，按当前选段中的语句顺序推演。',changes);
+      add(depth?'enter':'entry',f,start,(depth?tr('进入 ','Enter '):tr('从 ','Start in '))+name+(depth?'':tr(' 开始','')),
+        !depth&&callback?result.input:bindings?tr('参数绑定为 '+bindings+'。','Parameter bindings: '+bindings+'.'):tr('从这行开始，按当前选段中的语句顺序推演。','Start here and follow the statements in this excerpt in order.'),changes);
       let n=start,lastVisited=start;
       function call(key,values){
         const target=!vars.has(key)&&resolve(f,n,key);
         if(!target){
-          add('unknown',f,n,'无法确定 '+key+' 的结果','选段中没有唯一可定位的定义，外部输入或返回值记为未知。');
+          add('unknown',f,n,tr('无法确定 '+key+' 的结果','Result of '+key+' is unknown'),tr('选段中没有唯一可定位的定义，外部输入或返回值记为未知。','The excerpt does not identify a unique definition. External inputs or return values remain unknown.'));
           return;
         }
-        if(depth>=5||stack.includes(key))uncertain(f,n,'遇到递归或调用层级过深，停止展开。');
+        if(depth>=5||stack.includes(key))uncertain(f,n,tr('遇到递归或调用层级过深，停止展开。','The walkthrough stops here because the call is recursive or the stack is too deep.'));
         const invocation=key+'('+values.map(label).join(', ')+')';
-        if(!depth&&(values.length||key==='main')&&values.every(Number.isInteger)&&result.input==='未找到确定的输入')result.input=invocation;
-        add('call',f,n,'调用 '+invocation,'先保存 '+name+' 的当前位置，等待 '+key+' 返回。');
+        if(!depth&&(values.length||key==='main')&&values.every(Number.isInteger)&&result.input===missingInput)result.input=invocation;
+        add('call',f,n,tr('调用 ','Call ')+invocation,tr(`先保存 ${name} 的当前位置，等待 ${key} 返回。`,`Pause ${name} here until ${key} returns.`));
         const value=trace(...target,values,depth+1);
         stack.pop();
-        add('resume',f,n,'回到 '+name,key+' 的返回值为 '+label(value)+'，从原调用处继续。');
+        add('resume',f,n,tr('回到 ','Resume ')+name,key+tr(' 的返回值为 ',' returns ')+label(value)+tr('，从原调用处继续。','. Continue at the call site.'));
         return value;
       }
       const valueOf=text=>expression(text,vars,call);
@@ -269,12 +271,12 @@ globalThis.folioWalk=(()=>{
         if(symbol&&n===end&&f.afterDefinition(n))source=source.slice(0,-f.afterDefinition(n).length);
         if(!source||preamble.test(source))continue;
         if(!symbol&&f.guard(n)){
-          add('branch',f,n,'检查脚本入口','按直接运行当前文件推演，__name__ 等于 "__main__"。作为模块导入时会跳过这一段。');
+          add('branch',f,n,tr('检查脚本入口','Check script entry'),tr('按直接运行当前文件推演，__name__ 等于 "__main__"。作为模块导入时会跳过这一段。','Assume this file runs directly, so __name__ equals "__main__". Importing it as a module would skip this block.'));
           source=source.slice(source.indexOf(':')+1).trim();
           if(!source)continue;
         }
         if(n===start&&symbol){
-          if(!signature&&!pyHeader)uncertain(f,n,'函数签名未完整显示，无法可靠绑定参数。');
+          if(!signature&&!pyHeader)uncertain(f,n,tr('函数签名未完整显示，无法可靠绑定参数。','The signature is incomplete, so the arguments cannot be matched reliably.'));
           if(pyHeader){n=pyHeader.line;source=pyHeader.body;}
           else if(source.includes('=>')){
             source=source.slice(source.indexOf('=>')+2).trim();
@@ -287,14 +289,14 @@ globalThis.folioWalk=(()=>{
         lastVisited=n;
         for(let line of source.split(/[;{}]/).map(s=>s.trim()).filter(Boolean)){
           if(/^(?:while|for|do)\b/.test(line)){
-            add('loop',f,n,'遇到循环','循环次数和每轮状态需要单独确认，在这里停止推演。');
+            add('loop',f,n,tr('遇到循环','Loop reached'),tr('循环次数和每轮状态需要单独确认，在这里停止推演。','The walkthrough stops here. Check the iteration count and state changes separately.'));
             result.truncated=true;throw stop;
           }
           if(/^(?:if|elif|else|switch|match)\b/.test(line)){
             const test=f.py?/^if\s+([^:]+):(.*)$/.exec(line):/^if\s*\(([^()]+)\)(.*)$/.exec(line);
             const cmp=test&&comparison(test[1],vars);
-            add('branch',f,n,'检查条件',cmp?'代入 '+cmp.test+'，条件'+(cmp.take?'成立。':'不成立。'):
-              '分支取决于 '+f.display(n,line)+'，无法确定实际路径。');
+            add('branch',f,n,tr('检查条件','Check the condition'),cmp?tr('代入 ','Substitute ')+cmp.test+tr('，条件','. The condition is ')+(cmp.take?tr('成立。','true.'):tr('不成立。','false.')):
+              tr('分支取决于 ','The branch depends on ')+f.display(n,line)+tr('，无法确定实际路径。','. The path is unknown.'));
             if(!cmp||!cmp.take&&!f.py&&!test[2].trim()){result.truncated=true;throw stop;}
             line=test[2].trim();
             if(cmp.take&&f.py){
@@ -310,15 +312,16 @@ globalThis.folioWalk=(()=>{
           const ret=/^return\b(.*)/.exec(line);
           if(ret){
             const text=ret[1].trim(),value=valueOf(text);
-            add('return',f,n,'从 '+name+' 返回',!text?'这里没有显式返回值。':
-              '返回表达式 '+f.display(n,text)+' 的值为 '+label(value)+'。');
+            add('return',f,n,tr('从 '+name+' 返回','Return from '+name),!text?tr('这里没有显式返回值。','No explicit return value here.'):
+              tr('返回表达式 ','The return expression ')+f.display(n,text)+tr(' 的值为 ',' evaluates to ')+label(value)+tr('。','.'));
             return value;
           }
           const output=/^(print|printf|console\.log)\s*\((.*)\)$/.exec(line)
             ||/^((?:std::)?cout)\s*<<\s*([^<]+)(?:<<\s*(?:std::)?endl)?$/.exec(line);
           if(output){
             const text=output[2].replace(/^§\s*,\s*/,''),value=valueOf(text);
-            add('output',f,n,'查看输出',value===undefined?'输出表达式 '+f.display(n,text)+' 的值未知。':'按当前推演，输出为 '+value+'。');
+            add('output',f,n,tr('查看输出','Check the output'),value===undefined?tr('输出表达式 ','The output of ')+f.display(n,text)+tr(' 的值未知。',' is unknown.'):
+              tr('按当前推演，输出为 '+value+'。','Expected output: '+value+'.'));
             continue;
           }
           const write=/^(?:(?:const|let|var|int|long|float|double|auto|unsigned)\s+)*([\w$]+)\s*([+*\-]?)=(?!=)(.+)$/.exec(line);
@@ -326,23 +329,23 @@ globalThis.folioWalk=(()=>{
             const [,key,op,text]=write,before=vars.get(key),rhs=valueOf(text.trim());
             const value=op?arithmetic(before,op,rhs):rhs;
             vars.set(key,value);
-            add('assign',f,n,'更新 '+key,f.display(n,line)+'，现在 '+key+' 的值为 '+label(value)+'。',
-              [{name:key,before:before===undefined?'未确定':label(before),after:label(value)}]);
+            add('assign',f,n,tr('更新 ','Update ')+key,f.display(n,line)+tr('，现在 ','. Now ')+key+tr(' 的值为 ',' is ')+label(value)+tr('。','.'),
+              [{name:key,before:before===undefined?tr('未确定','unknown'):label(before),after:label(value)}]);
             continue;
           }
           const count=steps.length;
           if(/^[\w$]+\s*\(/.test(line))valueOf(line);
-          if(count===steps.length)uncertain(f,n,'当前语句超出本地推演范围，请结合源码确认后续状态。');
+          if(count===steps.length)uncertain(f,n,tr('当前语句超出本地推演范围，请结合源码确认后续状态。','Local analysis cannot resolve this statement. Check the source for the next state.'));
         }
       }
       if(depth){
         const implicit=f.py&&!/^async\b/.test(header)&&(end<f.last||end===f.total)?'None':
           f.js&&f.row(end).includes('}')&&!/\basync\b/.test(header)?'undefined':null;
         if(implicit){
-          add('return',f,lastVisited,'从 '+name+' 返回','已到函数末尾，没有显式返回值，默认返回 '+implicit+'。');
+          add('return',f,lastVisited,tr('从 '+name+' 返回','Return from '+name),tr('已到函数末尾，没有显式返回值，默认返回 '+implicit+'。','The function ends without an explicit return, so it returns '+implicit+'.'));
           return implicit;
         }
-        add('unknown',f,lastVisited,'返回值未确定','当前选段没有可确认的返回表达式。');
+        add('unknown',f,lastVisited,tr('返回值未确定','Return value unknown'),tr('当前选段没有可确认的返回表达式。','No clear return expression in this excerpt.'));
       }
     }
     try{trace(file,selected,[],0);}catch(error){if(error!==stop)throw error;}

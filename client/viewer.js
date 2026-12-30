@@ -3,7 +3,8 @@
 // Pixels and source files are transient, never included in document JSON.
 // A short page cache keeps navigation fast without rasterizing an entire deck.
 const SlideViewer=(()=>{
-  const unavailable='这页暂时无法还原。请用 PowerPoint 导出 PDF 再导入，或切换到文字。';
+  const tr=(zh,en)=>globalThis.FolioEnglish?en:zh;
+  const unavailable=()=>tr('这页暂时无法还原。请用 PowerPoint 导出 PDF 再导入，或切换到文字。','Cannot display this page. Import a PDF exported from PowerPoint, or switch to Text.');
   function canvas(w,h){
     const el=document.createElement('canvas');
     el.width=Math.ceil(w);el.height=Math.ceil(h);
@@ -13,14 +14,14 @@ const SlideViewer=(()=>{
     const pages=new Map();
     let queue=Promise.resolve(),timer,closed=false;
     function get(n){
-      if(closed)return Promise.reject(Error(unavailable));
+      if(closed)return Promise.reject(Error(unavailable()));
       const hit=pages.get(n);
       if(hit){pages.delete(n);pages.set(n,hit);return hit;}
       const next=queue.then(async()=>{
-        if(closed)throw Error(unavailable);
+        if(closed)throw Error(unavailable());
         clearTimeout(timer);
         try{return await draw(n);}
-        catch{pages.delete(n);throw Error(unavailable);}
+        catch{pages.delete(n);throw Error(unavailable());}
         finally{if(!closed)timer=setTimeout(release,90000);}
       });
       queue=next.catch(()=>{});
@@ -62,7 +63,7 @@ const SlideViewer=(()=>{
         const init=!worker;
         if(init)worker=new Worker('./projector.mjs',{type:'module'});
         const timeout=setTimeout(release,20000);
-        pending=()=>{clearTimeout(timeout);reject(Error(unavailable));};
+        pending=()=>{clearTimeout(timeout);reject(Error(unavailable()));};
         worker.onerror=release;
         worker.onmessage=({data})=>{
           if(!data.svg)return release();
@@ -97,7 +98,7 @@ const SlideViewer=(()=>{
     },release);
     try{
       const doc=await open(),pages=[];
-      if(!doc.numPages||doc.numPages>1000)throw Error('这个 PDF 页数过多，请拆分后导入。');
+      if(!doc.numPages||doc.numPages>1000)throw Error(tr('这个 PDF 页数过多，请拆分后导入。','This PDF has too many pages. Split it into smaller files.'));
       let size=0;
       for(let i=1;i<=doc.numPages;i++){
         const p=await doc.getPage(i);
@@ -105,15 +106,15 @@ const SlideViewer=(()=>{
           const content=await p.getTextContent();
           const text=content.items.filter(t=>typeof t.str==='string').map(t=>t.str+(t.hasEOL?'\n':' ')).join('').trim();
           pages.push(text);size+=text.length;
-          if(size>1500000)throw Error('这个 PDF 太长，请拆分后导入。');
+          if(size>1500000)throw Error(tr('这个 PDF 太长，请拆分后导入。','This PDF is too long. Split it into smaller files.'));
         }finally{p.cleanup();}
       }
       return {pages,view};
     }catch(e){
       release();
-      if(e.name==='PasswordException')throw Error('请先解锁 PDF，再导入无密码的副本。');
-      if(/^这个 PDF/.test(e.message))throw e;
-      throw Error('PDF 无法解析。请重新导出 PDF 后再试。');
+      if(e.name==='PasswordException')throw Error(tr('请先解锁 PDF，再导入无密码的副本。','Unlock the PDF and import an unprotected copy.'));
+      if(/^(?:这个 PDF|This PDF )/.test(e.message))throw e;
+      throw Error(tr('PDF 无法解析。请重新导出 PDF 后再试。','Cannot read this PDF. Export it again and retry.'));
     }
   }
   async function paint(box,source,n,small=false){
@@ -124,11 +125,11 @@ const SlideViewer=(()=>{
       const scale=small?200/Math.max(src.width,src.height):1;
       const dest=canvas(src.width*scale,src.height*scale);
       dest.getContext('2d').drawImage(src,0,0,dest.width,dest.height);
-      dest.setAttribute('aria-label','第 '+n+' 页');
+      dest.setAttribute('aria-label',tr('第 '+n+' 页','Page '+n));
       box.replaceChildren(dest);
       box.classList.add('drawn');
     }catch{
-      box.textContent=small?'—':unavailable;
+      box.textContent=small?'—':unavailable();
       box.classList.add('pageError');
     }
   }
@@ -144,7 +145,7 @@ const SlideViewer=(()=>{
     });
   }
   async function attachments(view,numbers,signal){
-    if(!view||!numbers?.length||numbers.length>6)throw Error('请选择 1 到 6 页原图。');
+    if(!view||!numbers?.length||numbers.length>6)throw Error(tr('请选择 1 到 6 页原图。','Choose 1 to 6 pages to attach.'));
     const images=[];
     for(const page of numbers){
       signal.throwIfAborted();
@@ -155,7 +156,7 @@ const SlideViewer=(()=>{
         source=src.toDataURL('image/jpeg',quality);
         if(source.length<995000)break;
       }
-      if(source.length>=995000||!source.startsWith('data:image/jpeg;base64,'))throw Error('原页图片过大，请用截图单独提问。');
+      if(source.length>=995000||!source.startsWith('data:image/jpeg;base64,'))throw Error(tr('原页图片过大，请用截图单独提问。','The page image is too large. Ask about a screenshot instead.'));
       images.push({page,source});
     }
     return images;

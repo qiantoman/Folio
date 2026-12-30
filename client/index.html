@@ -19,13 +19,21 @@
 <body>
 <header class="top">
   <div class="bar">
-    <button class="brand" data-act="home" title="返回工作台"><img src="mark.svg" alt="" width="34" height="34">Folio</button>
-    <nav aria-label="主导航">
+    <button id="brand" class="brand" data-act="home" title="返回工作台"><img src="mark.svg" alt="" width="34" height="34">Folio</button>
+    <nav id="navigation" aria-label="主导航">
       <button data-act="home" id="homeNav" class="active"><i data-icon="PanelsTopLeft"></i>工作台</button>
       <button data-act="history" id="histNav"><i data-icon="History"></i>历史记录</button>
     </nav>
     <div class="controls">
       <button id="model" data-act="models" title="模型设置"><span class="light"></span>连接模型<i data-icon="ChevronDown"></i></button>
+      <label class="uiLang">
+        <select id="uiLanguage" aria-label="界面语言" title="界面语言">
+          <option value="zh-CN" lang="zh-CN">简体中文</option>
+          <option value="en" lang="en">English</option>
+        </select>
+        <i data-icon="ChevronDown"></i>
+      </label>
+      <button id="typeSettings" class="iconbtn" data-act="type-settings" aria-label="阅读字体" title="阅读字体" aria-haspopup="dialog">Aa</button>
       <button class="iconbtn" data-act="theme" id="theme" aria-label="切换深色模式" title="切换深色模式"><i data-icon="Moon"></i></button>
     </div>
   </div>
@@ -59,28 +67,6 @@
   <path d="M98 5v14M91 12h14" stroke="#2c9672" stroke-width="3.8" stroke-linecap="round"/>
 </svg>
 </template>
-<template id="sail">
-<svg class="sail" viewBox="0 0 355 132" aria-hidden="true" fill="none">
-  <defs>
-    <linearGradient id="wing" x1=".12" y1=".9" x2=".9" y2=".1"><stop stop-color="#42b793"/><stop offset="1" stop-color="#ace6bb"/></linearGradient>
-    <linearGradient id="tail" x1=".2" y1=".8" x2=".9" y2=".1"><stop stop-color="#13614e"/><stop offset="1" stop-color="#2c9d75"/></linearGradient>
-    <linearGradient id="far" x1=".06" x2="1" y2="1"><stop stop-color="#96d8ae"/><stop offset=".85" stop-color="#e3f6cc"/></linearGradient>
-  </defs>
-  <path d="M6 89C53 118 130 106 153 82 181 52 144 40 133 65 114 109 193 111 236 65" stroke="currentColor" stroke-dasharray="4 5" stroke-width="1.55" stroke-linecap="round"/>
-  <g transform="translate(-4 -6) rotate(5 270 54)">
-    <path d="M201 56 320 15l-69 50-9 33-7-32z" fill="url(#far)"/>
-    <path d="m235 66 85-51-68 53-10 30z" fill="url(#tail)"/>
-    <path d="m242 98 10-30 16 10z" fill="#389775"/>
-    <path d="m249 67 71-52-29 76z" fill="url(#wing)"/>
-    <path d="M249 67 320 15" stroke="#f0f9da" stroke-width="1"/>
-  </g>
-  <g fill="currentColor">
-    <path d="m193 19 2.4 6.8L202 28l-6.6 2.2L193 37l-2.4-6.8L184 28l6.6-2.2z"/>
-    <path d="m325 78 1.6 5.4L332 85l-5.4 1.5L325 92l-1.7-5.5L318 85l5.3-1.6z"/>
-    <circle cx="95" cy="70" r="2"/><circle cx="303" cy="108" r="2.6"/>
-  </g>
-</svg>
-</template>
 <template id="folder">
 <svg width="112" height="88" viewBox="0 0 122 99" fill="none" aria-hidden="true">
   <defs>
@@ -103,6 +89,7 @@
 </svg>
 </template>
 <noscript>请启用 JavaScript 后打开工作台。</noscript>
+<script src="messages.js"></script>
 <script src="icons.js"></script>
 <script src="clipboard.js"></script>
 <script src="codeview.js"></script>

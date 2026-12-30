@@ -20,7 +20,7 @@ const runtime=['desktop.mjs','clipboard-preload.cjs',
   'client/vendor/pptx/pptx-renderer.js','client/vendor/pptx/utils.js','client/vendor/pptx/wasm-compat.js',
   'client/vendor/pptx/wmf-converter.js','client/vendor/pptx/zip.js',
   'client/pptx.js','client/deck.js','client/deck.css','client/skills.js','client/skills.css',
-  'client/index.html','client/main.js','client/icons.js','client/view.css','client/mark.svg',
+  'client/index.html','client/main.js','client/messages.js','client/icons.js','client/view.css','client/mark.svg',
   'lib/actions.mjs','lib/app.mjs','lib/auth.mjs','lib/network.mjs','lib/providers.mjs','lib/sources.mjs','lib/github-limits.mjs','lib/archive.mjs','lib/state.mjs',
   'client/vendor/pdf/pdf.min.mjs','client/vendor/pdf/pdf.worker.min.mjs','licenses/Lucide.txt','licenses/PDF.js.txt'];
 const create=path=>mkdirSync(path,{recursive:true,mode:0o700});

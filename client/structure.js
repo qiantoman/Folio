@@ -3,6 +3,7 @@
 // Offline, deliberately partial index. All targets are paths in the current
 // snapshot. Nothing is fetched or evaluated, including import expressions.
 globalThis.folioStructure=(()=>{
+  const tr=(zh,en)=>globalThis.FolioEnglish?en:zh;
   const controls=new Set('if for while do switch catch with return yield typeof sizeof async await import require super assert match except throw'.split(' '));
   const base=path=>path.split('/').at(-1);
   const dir=path=>path.split('/').slice(0,-1).join('/');
@@ -416,46 +417,47 @@ globalThis.folioStructure=(()=>{
 
   function role(file,entry){
     const {path,packages:p,examples:c}=file;
-    if(path===entry)return '入口';
-    if(/(?:^|\/)(?:tests?|__tests__|spec)\/|(?:^|\/)test_|[._-](?:test|spec)\./i.test(path))return '测试';
-    if(/\.(?:json|ya?ml|toml|ini)$/i.test(path))return '配置';
-    if(/\.(?:css|scss)$/i.test(path))return '样式';
-    if(/\.html?$/i.test(path))return '页面';
-    if(/\.h(?:pp|xx|h)?$/i.test(path))return '头文件';
+    if(path===entry)return tr('入口','Entry point');
+    if(/(?:^|\/)(?:tests?|__tests__|spec)\/|(?:^|\/)test_|[._-](?:test|spec)\./i.test(path))return tr('测试','Tests');
+    if(/\.(?:json|ya?ml|toml|ini)$/i.test(path))return tr('配置','Config');
+    if(/\.(?:css|scss)$/i.test(path))return tr('样式','Styles');
+    if(/\.html?$/i.test(path))return tr('页面','Page');
+    if(/\.h(?:pp|xx|h)?$/i.test(path))return tr('头文件','Header');
     const uses=(...names)=>names.some(n=>p.has(n));
     const calls=(...names)=>names.some(n=>c.has(n));
-    if(uses('openai','anthropic','ollama','@anthropic-ai/sdk','litellm')||calls('OpenAI','AsyncOpenAI','Anthropic'))return '模型接入';
-    if(uses('sqlite3','node:sqlite','sqlalchemy','mongoose','psycopg','pymongo','better-sqlite3')||calls('DatabaseSync'))return '数据存储';
-    if(uses('argparse','click','typer','commander','yargs')||calls('ArgumentParser'))return '命令行';
-    if(uses('fastapi','flask','express','koa')||calls('createServer','HTTPServer'))return 'HTTP 服务';
-    if(uses('react','vue','react-dom')||calls('createElement','querySelector','getElementById')||/\.(vue|svelte|tsx|jsx)$/.test(path))return '界面';
-    if(uses('requests','axios','httpx','urllib')||calls('fetch'))return '网络请求';
-    if(calls('readFile','writeFile','readFileSync','writeFileSync'))return '文件读写';
-    if(file.node.symbols.some(s=>s.kind==='class'))return '类定义';
-    return '源码模块';
+    if(uses('openai','anthropic','ollama','@anthropic-ai/sdk','litellm')||calls('OpenAI','AsyncOpenAI','Anthropic'))return tr('模型接入','AI provider');
+    if(uses('sqlite3','node:sqlite','sqlalchemy','mongoose','psycopg','pymongo','better-sqlite3')||calls('DatabaseSync'))return tr('数据存储','Storage');
+    if(uses('argparse','click','typer','commander','yargs')||calls('ArgumentParser'))return tr('命令行','CLI');
+    if(uses('fastapi','flask','express','koa')||calls('createServer','HTTPServer'))return tr('HTTP 服务','HTTP server');
+    if(uses('react','vue','react-dom')||calls('createElement','querySelector','getElementById')||/\.(vue|svelte|tsx|jsx)$/.test(path))return tr('界面','UI');
+    if(uses('requests','axios','httpx','urllib')||calls('fetch'))return tr('网络请求','Networking');
+    if(calls('readFile','writeFile','readFileSync','writeFileSync'))return tr('文件读写','File I/O');
+    if(file.node.symbols.some(s=>s.kind==='class'))return tr('类定义','Classes');
+    return tr('源码模块','Source');
   }
   const support=/(?:^|\/)(?:config(?:uration)?|settings|log(?:ger|ging)?|utils?|utilities|tests?)(?:[./]|$)/i;
   const short=name=>name.length>22?name.slice(0,21)+'…':name;
-  const list=arr=>Array.from(arr).slice(0,3).map(short).join('、');
+  const list=arr=>Array.from(arr).slice(0,3).map(short).join(tr('、',', '));
   function describe(file,entry,defs){
     const {node}=file;
+    node.isEntry=file.path===entry;
     node.role=role(file,entry);
     node.auxiliary=file.path!==entry&&support.test(file.path);
     for(const {symbol,parent,methods,args,examples} of defs){
-      if(symbol.kind==='class')symbol.summary=methods.length?'包含方法 '+list(methods):'定义类 '+short(symbol.name);
-      else if(examples.size)symbol.summary='调用 '+list(examples);
-      else if(parent?.symbol.kind==='class')symbol.summary=short(parent.symbol.name)+' 的方法';
-      else symbol.summary=args.length&&['py','js','rs','go'].includes(file.lang)?'接收参数 '+list(args):'定义函数 '+short(symbol.name);
+      if(symbol.kind==='class')symbol.summary=methods.length?tr('包含方法 ','Methods include ')+list(methods):tr('定义类 ','Defines class ')+short(symbol.name);
+      else if(examples.size)symbol.summary=tr('调用 ','Calls ')+list(examples);
+      else if(parent?.symbol.kind==='class')symbol.summary=tr(short(parent.symbol.name)+' 的方法','Method of '+short(parent.symbol.name));
+      else symbol.summary=args.length&&['py','js','rs','go'].includes(file.lang)?tr('接收参数 ','Parameters include ')+list(args):tr('定义函数 ','Defines function ')+short(symbol.name);
     }
     const names=new Set([...file.exports.values(),...file.top.keys()].filter(name=>file.top.has(name)));
     const info=[];
-    if(names.size)info.push('定义 '+list(names));
+    if(names.size)info.push(tr('定义 ','Defines ')+list(names));
     const calls=file.sites.slice().sort((a,b)=>Number(support.test(a.target))-Number(support.test(b.target)))
       .map(site=>site.expression);
-    if(calls.length)info.push('调用 '+list(new Set(calls)));
-    else if(file.examples.size)info.push('调用 '+list(file.examples));
-    if(!info.length&&file.links.size)info.push('引用 '+list([...file.links.keys()].map(base)));
-    node.summary=info.join('，')||('已载入 '+file.length+' 行，未识别到函数或类');
+    if(calls.length)info.push(tr('调用 ','Calls ')+list(new Set(calls)));
+    else if(file.examples.size)info.push(tr('调用 ','Calls ')+list(file.examples));
+    if(!info.length&&file.links.size)info.push(tr('引用 ','References ')+list([...file.links.keys()].map(base)));
+    node.summary=info.join(tr('，',' · '))||tr('已载入 '+file.length+' 行，未识别到函数或类',file.length+' lines loaded. No functions or classes detected.');
   }
 
   return function folioStructure(documents,entry){

@@ -1,22 +1,24 @@
 'use strict';
 // A map can inspect every loaded file. Guides only use the frozen selection.
 const Study=(()=>{
+  const tr=(zh,en)=>globalThis.FolioEnglish?en:zh;
+  const system=text=>typeof Messages==='undefined'?text:Messages.local(text);
   const routes=new WeakMap(),traces=new WeakMap(),graphs=new WeakMap(),modes=new WeakMap();
   const readingMode=w=>modes.get(w)||'route';
-  const guideActions=[['route','NotebookText','章节阅读'],['trace','CirclePlay','跟随执行']];
+  const guideActions=()=>[['route','NotebookText',tr('章节阅读','Chapters')],['trace','CirclePlay',tr('跟随执行','Walkthrough')]];
   let writes=Promise.resolve();
   const number=n=>String(n).padStart(2,'0');
   const locationOf=s=>s.path+'#L'+s.start+(s.end>s.start?'-L'+s.end:'');
   const formatRange=s=>'L'+s.start+(s.end>s.start?'–'+s.end:'');
-  const viewActions=[
-    ['files','FolderOpen','文件视图'],['logic','Network','逻辑视图']
+  const viewActions=()=>[
+    ['files','FolderOpen',tr('文件视图','Files')],['logic','Network',tr('逻辑视图','Logic')]
   ];
   function graphFor(w){
     const cached=graphs.get(w);
-    if(cached?.size===w.docs.size)return cached.graph;
+    if(cached?.size===w.docs.size&&cached.english===!!globalThis.FolioEnglish)return cached.graph;
     const documents=[...w.docs.values()].filter(d=>!Repo.documentation(d.path));
     const graph=folioStructure(documents,w.entry);
-    graphs.set(w,{size:w.docs.size,graph});
+    graphs.set(w,{size:w.docs.size,english:!!globalThis.FolioEnglish,graph});
     return graph;
   }
   function summaries(w){
@@ -28,21 +30,24 @@ const Study=(()=>{
   }
   function mapWorkspace(w,directory,fileBox){
     const logic=result.view==='logic',g=logic?graphFor(w):null;
-    const status=logic?`本机分析 · ${g.nodes.length} 个模块 · ${g.edges.length} 条关系${g.truncated?' · 部分已载入内容未展开':''}`:
-      `${w.history?'历史选段':'可浏览'} · ${fmt(w.files.length)} 个文件 · 已勾选 ${w.included.size} 个`;
-    const info=w.loading?'正在读取 '+w.loading+'…':logic?
-      '仅分析已载入的源码，动态调用可能缺失。点击模块或函数定位代码。':
-      '打开文件后，逻辑视图会更新。勾选决定讲解项目和智能阅读的范围。';
+    const status=logic?tr(
+      `本机分析 · ${g.nodes.length} 个模块 · ${g.edges.length} 条关系${g.truncated?' · 部分已载入内容未展开':''}`,
+      `Local analysis · Modules: ${g.nodes.length} · Links: ${g.edges.length}${g.truncated?' · Partial':''}`
+    ):tr(`${w.history?'历史选段':'可浏览'} · ${fmt(w.files.length)} 个文件 · 已勾选 ${w.included.size} 个`,
+      `${w.history?'Saved':'Available'} · Files: ${fmt(w.files.length)} · Selected: ${w.included.size}`);
+    const info=w.loading?tr('正在读取 ','Loading ')+w.loading+'…':logic?
+      tr('仅分析已载入的源码，动态调用可能缺失。点击模块或函数定位代码。','Select a module or function to see its code. Only loaded files are indexed. Dynamic calls may be missing.'):
+      tr('打开文件后，逻辑视图会更新。勾选决定讲解项目和智能阅读的范围。','Opening a file updates the logic view. Check files to include them in the explanation or reading guide.');
     return `<div id="repoWorkspace" class="repoWorkspace inReader inMap ${logic?'logicView':'filesView'}">
       <div class="repoHead">
         ${Repo.title(w)}
-        <div class="row">${w.first?Repo.followButton(w,w.loading?'disabled':''):''}${tabs(viewActions,result.view,'study-view')}</div>
+        <div class="row">${w.first?Repo.followButton(w,w.loading?'disabled':''):''}${tabs(viewActions(),result.view,'study-view')}</div>
       </div>
       <div class="repoLayout mapLayout">
-        ${logic?`<aside class="mapNavigation" aria-label="模块和调用关系">${folioLogicMap(g,w.path,w.first)}</aside>`:directory(w)}
+        ${logic?`<aside class="mapNavigation" aria-label="${tr('模块和调用关系','Modules and calls')}">${folioLogicMap(g,w.path,w.first)}</aside>`:directory(w)}
         ${fileBox(w,false,true,true)}
       </div>
-      <div class="mapInfo"><b>${esc(status)}</b><span role="status" class="${w.error?'unverified':''}">${esc(w.error||info)}</span></div>
+      <div class="mapInfo"><b>${esc(status)}</b><span role="status" class="${w.error?'unverified':''}">${esc(system(w.error)||info)}</span></div>
     </div>`;
   }
   function focusModule(w){
@@ -79,16 +84,23 @@ const Study=(()=>{
     return {...folioReading.fallback(r.snapshot,selectedGraph(r.snapshot)),fallback:true,skipped:0};
   }
   function setup(r){
-    if(r.guide||r.error||!r.snapshot)return;
+    if(!r.snapshot)return;
+    // Switch only locally generated instructions. Keep AI responses, user
+    // scenarios, current source position and chapter progress intact.
+    const previous=r.guide,english=!!globalThis.FolioEnglish;
+    const relabel=previous&&(r.local||previous.fallback)&&previous.english!==english;
+    if((previous&&!relabel)||(r.error&&!r.localError))return;
     const trace=r.action==='trace';
     const guide=trace?Follow.build(r,selectedGraph):chapters(r);
     const {steps}=guide;
     if(!steps.length){
-      r.error=trace?'请勾选含有实现的文件，选择有可执行语句的行，或尝试用 AI 推演。':'没有找到可定位的代码段，请选择其他源码。';return;
+      r.localError=true;
+      r.error=trace?tr('请勾选含有实现的文件，选择有可执行语句的行，或尝试用 AI 推演。','Select files with implementations, choose an executable line or try an AI walkthrough.'):tr('没有找到可定位的代码段，请选择其他源码。','No matching code found. Select other source files.');return;
     }
-    const index=r.progress?.index||0;
-    r.guide={...guide,index:steps[index]?index:0,done:new Set(trace?[]:(r.progress?.done||[]).filter(i=>steps[i]))};
-    point(r);
+    const index=previous?.index??r.progress?.index??0;
+    const completed=previous?[...previous.done]:r.progress?.done||[];
+    r.guide={...guide,english,index:steps[index]?index:0,done:new Set(trace?[]:completed.filter(i=>steps[i]))};
+    if(!relabel)point(r);
     (trace?traces:routes).set(r.workspace,r);
   }
   function save(r){
@@ -97,7 +109,7 @@ const Study=(()=>{
     // Queue only progress, never original code or completed requests. A stale
     // update cannot recreate a deleted item or replace a newer chapter.
     writes=writes.then(()=>api('reading-progress',body)).catch(()=>{
-      if(result===r)toast('本次进度只保留在当前窗口。');
+      if(result===r)toast(tr('本次进度只保留在当前窗口。','Progress is available only in this window.'));
     });
     return writes;
   }
@@ -134,13 +146,13 @@ const Study=(()=>{
       point(result);viewResult();return;
     }
     if(!trace&&current())return execute('route',{...task,repeat:previous?.action==='trace'});
-    result={...context,source:task.source,snapshot:task.snapshot,local:true,model:trace?'本地推演':'本地路线'};
+    result={...context,source:task.source,snapshot:task.snapshot,local:true,model:trace?tr('本地推演','Local walkthrough'):tr('本地路线','Local guide')};
     if(trace&&previous?.action==='trace')result.scenario=previous.scenario??previous.snapshot.scenario;
     viewResult();
   }
   function head(r,running){
-    const back=r.parent?({route:'返回阅读路线',trace:'返回跟随执行',map:'返回项目地图'}[r.parent.action]||'返回原讲解'):
-      r.fromHistory?'返回历史记录':'返回工作台';
+    const back=r.parent?({route:tr('返回阅读路线','Back to chapters'),trace:tr('返回跟随执行','Back to walkthrough'),map:tr('返回项目地图','Back to map')}[r.parent.action]||tr('返回原讲解','Back to explanation')):
+      r.fromHistory?tr('返回历史记录','Back to history'):tr('返回工作台','Back to workspace');
     return `<div class="sectionhead">
       <button class="textbtn" data-act="back" ${running?'disabled':''}>${icon('ArrowLeft')}${back}</button>
       <div class="taskgroup">${tabs(githubActions,r.action==='trace'?'route':r.action,'other',running)}${langPicker(running)}</div>
@@ -157,46 +169,46 @@ const Study=(()=>{
           ${icon('ChevronRight')}</button>`).join('')}</div>`;
   }
   function guideHeader(r){
-    const trace=r.action==='trace',label=trace?'执行步骤':'阅读路线';
-    const tools=r.guide?btn('copy','Copy','复制'+label)+btn('download','Download','导出'+label):'';
-    const retry=trace||!r.guide?'':r.local?'<button data-act="study-retry" class="textbtn link">用 AI 生成</button>':
-      btn('study-retry','RotateCw','用当前勾选重新生成路线');
-    return `<div class="subhead readingModes">${tabs(guideActions,r.action,'study-mode')}
+    const trace=r.action==='trace',label=trace?tr('执行步骤','walkthrough'):tr('阅读路线','reading guide');
+    const tools=r.guide?btn('copy','Copy',tr('复制','Copy ')+label)+btn('download','Download',tr('导出','Export ')+label):'';
+    const retry=trace||!r.guide?'':r.local?'<button data-act="study-retry" class="textbtn link">'+tr('用 AI 生成','Use AI')+'</button>':
+      btn('study-retry','RotateCw',tr('用当前勾选重新生成路线','Regenerate the guide from the current selection'));
+    return `<div class="subhead readingModes">${tabs(guideActions(),r.action,'study-mode')}
       <div class="right">${tools}${retry}</div></div>`;
   }
   function guidePanel(r,running){
     const header=guideHeader(r);
     if(r.action==='trace')return Follow.panel(r,running,header,stepList,locationButton);
-    if(running)return `<div class="routeMessage" role="status">${spin()}<h2>正在生成阅读路线</h2>
-      <p>沿着源码中的调用关系安排章节，完成后会打开第一段代码。</p>
-      <button class="secondary" data-act="stop">${icon('Square')}停止生成</button></div>`;
-    if(r.error)return `${header}<div class="routeMessage"><h2>本次路线未生成</h2><p>${esc(r.error)}</p><div class="row">
-      <button class="secondary" data-act="study-local">使用本地路线</button>
-      <button class="primary" data-act="study-retry">重试</button></div></div>`;
+    if(running)return `<div class="routeMessage" role="status">${spin()}<h2>${tr('正在生成阅读路线','Building your reading guide')}</h2>
+      <p>${tr('沿着源码中的调用关系安排章节，完成后会打开第一段代码。','Following calls through the code. The first excerpt will open automatically.')}</p>
+      <button class="secondary" data-act="stop">${icon('Square')}${tr('停止生成','Stop')}</button></div>`;
+    if(r.error)return `${header}<div class="routeMessage"><h2>${tr('本次路线未生成','Could not build the guide')}</h2><p>${esc(system(r.error))}</p><div class="row">
+      <button class="secondary" data-act="study-local">${tr('使用本地路线','Use local guide')}</button>
+      <button class="primary" data-act="study-retry">${tr('重试','Retry')}</button></div></div>`;
     const {steps,index,done,skipped,fallback}=r.guide,s=steps[index];
     const all=done.size===steps.length,last=index===steps.length-1;
-    const note=r.local?'本地路线根据勾选的源码生成，未调用模型。':
-      fallback?'模型未返回可定位的章节，已改用本机源码结构生成路线。':
-      r.model+(skipped?' · 已略过 '+skipped+' 个重复或无法定位的章节。':'');
-    const currentLabel=all?'全部读完':last?(done.has(index)?'继续未读':done.size===steps.length-1?'完成阅读':'完成并继续'):'完成并继续';
+    const note=r.local?tr('本地路线根据勾选的源码生成，未调用模型。','Generated on this device from the selected files. No model used.'):
+      fallback?tr('模型未返回可定位的章节，已改用本机源码结构生成路线。','The model returned no chapters linked to code. Showing a local guide instead.'):
+      r.model+(skipped?tr(' · 已略过 '+skipped+' 个重复或无法定位的章节。',' · Duplicate or unlinked chapters skipped: '+skipped):'');
+    const currentLabel=all?tr('全部读完','Done'):last?(done.has(index)?tr('继续未读','Resume'):done.size===steps.length-1?tr('完成阅读','Finish'):tr('完成并继续','Done & next')):tr('完成并继续','Done & next');
     return `${header}
-      ${r.local?'<div class="routeLocal">'+esc(Repo.stats(r.snapshot))+' · 仅本机</div>':Repo.coverage(r.snapshot,r.action)}
+      ${r.local?'<div class="routeLocal">'+esc(Repo.stats(r.snapshot))+''+tr(' · 仅本机',' · Local only')+'</div>':Repo.coverage(r.snapshot,r.action)}
       <div class="guideScroll">
-        <div class="routeProgress"><span>${all?'阅读完成':'阅读进度'}</span><progress max="${steps.length}" value="${done.size}" aria-label="阅读进度"></progress>
+        <div class="routeProgress"><span>${all?tr('阅读完成','Completed'):tr('阅读进度','Progress')}</span><progress max="${steps.length}" value="${done.size}" aria-label="${tr('阅读进度','Reading progress')}"></progress>
           <strong>${done.size} / ${steps.length}</strong></div>
         ${note?'<p class="routeNote">'+esc(note)+'</p>':''}
         <section class="chapterCard" aria-live="polite">
-          <div class="chapterTop"><span>第 ${number(index+1)} 章</span>
-          <button data-act="study-locate" class="textbtn link">${icon('CodeXml')}定位源码</button></div>
+          <div class="chapterTop"><span>${tr(`第 ${number(index+1)} 章`,`Chapter ${number(index+1)}`)}</span>
+          <button data-act="study-locate" class="textbtn link">${icon('CodeXml')}${tr('定位源码','Show code')}</button></div>
           <h2>${esc(s.title)}</h2>
           ${locationButton(s)}
           <p class="chapterGoal">${esc(s.goal)}</p><p class="chapterText">${esc(s.explanation)}</p>
         </section>
-        ${stepList(r.guide,'阅读章节')}
+        ${stepList(r.guide,tr('阅读章节','Chapters'))}
       </div>
       <div class="panefooter routeButtons">
-        <button class="textbtn" data-act="study-prev" ${index===0?'disabled':''}>${icon('ChevronLeft')}上一章</button>
-        <button class="textbtn" data-act="study-toggle">${done.has(index)?'标为未读':'标为已读'}</button>
+        <button class="textbtn" data-act="study-prev" ${index===0?'disabled':''}>${icon('ChevronLeft')}${tr('上一章','Previous')}</button>
+        <button class="textbtn" data-act="study-toggle">${done.has(index)?tr('标为未读','Mark unread'):tr('标为已读','Mark read')}</button>
         <button class="primary" data-act="study-next" ${all?'disabled':''}>${currentLabel}${icon(all?'Check':'ArrowRight')}</button>
       </div>`;
   }
@@ -212,7 +224,7 @@ const Study=(()=>{
   }
   function output(r){
     if(r.action==='trace')return Follow.output(r,locationOf);
-    return '# '+r.title+' · 阅读路线\n\n'+r.guide.steps.map((s,i)=>
+    return '# '+r.title+tr(' · 阅读路线',' · Reading guide')+'\n\n'+r.guide.steps.map((s,i)=>
       '## '+number(i+1)+' '+s.title+'\n\n'+locationOf(s)+'\n\n'+s.goal+'\n\n'+s.explanation).join('\n\n');
   }
   async function handle(act,id){
@@ -240,7 +252,7 @@ const Study=(()=>{
       return execute('route',{...task,repeat:true});
     }
     if(!trace&&act==='study-local'){
-      result={...r,local:true,error:'',id:null,model:'本地路线',turns:[],guide:null};
+      result={...r,local:true,error:'',id:null,model:tr('本地路线','Local guide'),turns:[],guide:null};
       viewResult();return;
     }
     const g=r.guide;if(!g)return;

@@ -3,11 +3,12 @@
 // Read only the presentation, its ordered slide list, and each slide's own
 // optional notes. No package part is navigated to, mounted or interpreted.
 globalThis.folioPptx=(()=>{
+  const tr=(zh,en)=>globalThis.FolioEnglish?en:zh;
   const mb=1024*1024,maxInput=20*mb;
-  const large='这份 PPTX 的内容太多，请拆分后导入。';
-  const invalid='无法读取 PPTX。请确认文件未加密、没有损坏，或重新另存为 .pptx。';
+  const large=()=>tr('这份 PPTX 的内容太多，请拆分后导入。','This presentation is too large. Split it into smaller files.');
+  const invalid=()=>tr('无法读取 PPTX。请确认文件未加密、没有损坏，或重新另存为 .pptx。','Cannot read the PPTX file. Check that it is intact and unlocked, or save a new .pptx copy.');
   class ImportError extends Error {}
-  function check(ok,message=invalid){if(!ok)throw new ImportError(message);}
+  function check(ok,message=invalid()){if(!ok)throw new ImportError(message);}
 
   const table=Uint32Array.from({length:256},(_,n)=>{
     for(let i=0;i<8;i++)n=n&1?(n>>>1)^0xedb88320:n>>>1;
@@ -33,7 +34,7 @@ globalThis.folioPptx=(()=>{
       for(;;){
         const {done,value}=await reader.read();
         if(done)break;
-        if(at+value.length>size){await reader.cancel();throw new ImportError(invalid);}
+        if(at+value.length>size){await reader.cancel();throw new ImportError(invalid());}
         result.set(value,at);at+=value.length;
       }
       check(at===size);
@@ -54,7 +55,7 @@ globalThis.folioPptx=(()=>{
     check(end>=lower&&u32(end+4)===0);
     const count=u16(end+10),central=u32(end+16);
     check(count&&count===u16(end+8)&&central+u32(end+12)===end);
-    check(count<=12000,large);
+    check(count<=12000,large());
     let pos=central;
     for(let i=0;i<count;i++){
       check(pos+46<=end&&u32(pos)===0x02014b50&&u16(pos+34)===0);
@@ -84,14 +85,14 @@ globalThis.folioPptx=(()=>{
       if(!part&&optional)return null;
       check(part);
       const {start,packed,size,method,crc}=part;
-      check(size<=4*mb&&packed<=5*mb&&(remaining-=size)>=0,large);
+      check(size<=4*mb&&packed<=5*mb&&(remaining-=size)>=0,large());
       const data=new Uint8Array(buffer,start,packed);
       const bytes=method===8?await inflate(data,size):data;
       check(crc32(bytes)===crc);
       const raw=utf8.decode(bytes);
       check(!/<!DOCTYPE|<!ENTITY|<\?(?!xml\s)/i.test(raw));
       let tags=0;
-      for(let i=raw.indexOf('<');i>=0;i=raw.indexOf('<',i+1))check(++tags<=120000,large);
+      for(let i=raw.indexOf('<');i>=0;i=raw.indexOf('<',i+1))check(++tags<=120000,large());
       const doc=parser.parseFromString(raw,'application/xml');
       check(doc.documentElement&&!doc.getElementsByTagNameNS('*','parsererror').length);
       return doc.documentElement;
@@ -147,7 +148,7 @@ globalThis.folioPptx=(()=>{
     return selected?[selected]:[];
   }
   function inline(el,depth=0){
-    check(depth<64,large);
+    check(depth<64,large());
     if(is(el,drawing,'t')||is(el,math,'t'))return el.textContent;
     if(is(el,drawing,'br'))return '\n';
     if(is(el,drawing,'tab'))return '\t';
@@ -167,7 +168,7 @@ globalThis.folioPptx=(()=>{
     check(is(root,presentation,notes?'notes':'sld'));
     const lines=[];
     function visit(el,depth){
-      check(depth<64,large);
+      check(depth<64,large());
       if(notes&&is(el,presentation,'sp')){
         const nv=child(child(el,presentation,'nvSpPr'),presentation,'nvPr');
         const type=child(nv,presentation,'ph')?.getAttribute('type');
@@ -195,14 +196,14 @@ globalThis.folioPptx=(()=>{
 
   return async function folioPptx(file,{project=false}={}){
     try{
-      check(file?.size<=maxInput,'PPTX 超过 20 MB，请拆分后导入。');
+      check(file?.size<=maxInput,tr('PPTX 超过 20 MB，请拆分后导入。','This PPTX file exceeds 20 MB. Split it into smaller files.'));
       const buffer=await file.arrayBuffer();
-      check(buffer.byteLength<=maxInput,'PPTX 超过 20 MB，请拆分后导入。');
+      check(buffer.byteLength<=maxInput,tr('PPTX 超过 20 MB，请拆分后导入。','This PPTX file exceeds 20 MB. Split it into smaller files.'));
       const xml=archive(buffer),main='ppt/presentation.xml',root=await xml(main);
       check(is(root,presentation,'presentation'));
       const order=children(child(root,presentation,'sldIdLst')).filter(el=>is(el,presentation,'sldId'));
-      check(order.length,'这份 PPTX 没有可读取的幻灯片。');
-      check(order.length<=1000,large);
+      check(order.length,tr('这份 PPTX 没有可读取的幻灯片。','This presentation has no readable slides.'));
+      check(order.length<=1000,large());
       const links=await relationships(xml,main,'slide'),seen=new Set(),pages=[],notes=[];
       let length=0;
       for(const slide of order){
@@ -214,15 +215,15 @@ globalThis.folioPptx=(()=>{
         check(noteLinks.size<=1);
         const note=noteLinks.size?body(await xml(noteLinks.values().next().value),true):'';
         length+=text.length+note.length;
-        check(length<=1500000,large);
+        check(length<=1500000,large());
         pages.push(text);notes.push(note);
       }
       if(project)return {pages,notes,order:[...seen]};
-      check(pages.some(Boolean),'没有读到幻灯片正文。纯图片演示文稿暂不支持文字提取。');
+      check(pages.some(Boolean),tr('没有读到幻灯片正文。纯图片演示文稿暂不支持文字提取。','No slide text found. Image-only slides have no text to extract.'));
       return {pages,notes};
     }catch(error){
       if(error instanceof ImportError)throw error;
-      throw new ImportError(invalid);
+      throw new ImportError(invalid());
     }
   };
 })();
