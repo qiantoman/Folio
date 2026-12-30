@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {deflateRawSync} from 'node:zlib';
 
 const read=name=>readFileSync(new URL('../client/'+name,import.meta.url),'utf8');
-const source=['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','main.js'].map(read).join('\n');
+const source=['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','deck.js','skills.js','main.js'].map(read).join('\n');
 function renderer(){
   const nodes=new Map(),uiEvents={},download=[];
   const get=id=>{
@@ -239,7 +239,7 @@ async function projectUI(t,files,settings={}){
   live.document.documentElement.hasAttribute=()=>false;
   const html=await (await fetch(server.origin)).text();
   const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
-  assert.deepEqual(scripts,['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','main.js']);
+  assert.deepEqual(scripts,['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','deck.js','skills.js','main.js']);
   await run(scripts.map(read).join('\n'));
   await run("preference({provider:'ollama',model:'local'})");
   await run("runEvent('mode','github')");
@@ -607,7 +607,7 @@ test('GitHub actions are exclusive, file and logic views follow the same source 
   await run("runEvent('back')");
   for(const mode of ['file','photo','text']){
     await run("runEvent('mode','"+mode+"')");
-    assert.match(home.innerHTML,/data-id="summary"[\s\S]*data-id="translate"/);
+    assert.match(home.innerHTML,mode==="file"?/data-id="slides"[\s\S]*data-id="translate"/:/data-id="summary"[\s\S]*data-id="translate"/);
     assert.doesNotMatch(home.innerHTML,/data-id="(route|map)"/);
   }
 });
@@ -782,4 +782,183 @@ test('Uncertain branches offer an editable assumption without sending a model re
   assert(!field.value.includes('条件成立'));
   assert.equal(run('result.scenario'),field.value);
   assert.equal(sent.length,0);
+});
+
+async function createUISkill({get,run},name,prompt){
+  await run("runEvent('skill-add')");
+  assert.match(get('#dialog').innerHTML,/id="skillPrompt"/);
+  get('#skillName').value=name;
+  get('#skillPrompt').value=prompt;
+  await run("runEvent('skill-save')");
+  assert.equal(get('#dialog').open,false);
+  const buttons=[...get('#content').innerHTML.matchAll(/data-act="skill-use" data-id="([a-f0-9-]+)"/g)];
+  assert(buttons.length);
+  return buttons.at(-1)[1];
+}
+
+test('Saved skills use checked GitHub sources and history retains the original instructions after edits and deletion',async t=>{
+  const ui=await projectUI(t,project);
+  const {get,run,requests,sent}=ui,home=get('#content');
+  await createUISkill(ui,'另一个技能','UNRELATED_PRIVATE_INSTRUCTIONS');
+  const name='审阅 <源码>',prompt='逐步说明选中的代码。\n列出变量之间的关系。';
+  const id=await createUISkill(ui,name,prompt);
+  assert.match(home.innerHTML,/审阅 &lt;源码&gt;/);
+  assert.doesNotMatch(home.innerHTML,/<源码>|逐步说明选中的代码|UNRELATED_PRIVATE_INSTRUCTIONS/);
+  assert.equal(sent.length,0);
+  await run("runEvent('repo-file','stage.py')");
+  await run("runEvent('repo-only')");
+  await run(`runEvent('skill-use','${id}')`);
+  const record=run('result.id');
+  assert(record);
+  assert.equal(run('result.action'),'custom');
+  assert.match(home.innerHTML,/审阅 &lt;源码&gt;/);
+  assert.doesNotMatch(home.innerHTML,/<源码>|<img src=x>/);
+  const task=requests.find(([url])=>url==='/api/run')[1];
+  assert.deepEqual(task.skill,{id,name,prompt});
+  assert.deepEqual(JSON.parse(task.source).parts.map(p=>p.path),['stage.py']);
+  assert(sent[0][0].content.includes(prompt));
+  assert.match(sent[0][0].content,/\[\[F1:4\]\]/);
+  assert.match(sent[0][1].content,/F1 "stage\.py".*1–4[\s\S]+3 \|     return scale\(x\+5\)/);
+  assert.match(run('outputText()'),/stage\.py#L2/);
+
+  await run("runEvent('back')");
+  await run(`runEvent('skill-edit','${id}')`);
+  assert.equal(get('#skillName').value,name);
+  assert.equal(get('#skillPrompt').value,prompt);
+  get('#skillName').value='改名后';
+  get('#skillPrompt').value='NEW_INSTRUCTIONS';
+  await run("runEvent('skill-save')");
+  assert.match(home.innerHTML,/改名后/);
+  await run(`runEvent('skill-edit','${id}')`);
+  assert.equal(get('#skillPrompt').value,'NEW_INSTRUCTIONS');
+  await run("runEvent('skill-delete')");
+  await run("runEvent('skill-cancel-delete')");
+  assert(!requests.some(([url])=>url==='/api/skill-delete'));
+  await run("runEvent('skill-delete')");
+  await run("runEvent('skill-confirm-delete')");
+  assert.deepEqual(requests.find(([url])=>url==='/api/skill-delete')[1],{id});
+  assert.doesNotMatch(home.innerHTML,/改名后/);
+  assert.match(home.innerHTML,/另一个技能/);
+
+  await run("runEvent('history')");
+  assert.match(get('#list').innerHTML,/审阅 &lt;源码&gt;/);
+  assert.doesNotMatch(get('#list').innerHTML,/逐步说明选中的代码|改名后/);
+  await run(`runEvent('record','${record}')`);
+  assert.equal(run('result.skill.prompt'),prompt);
+  get('#ask').value='这个参数如何传递？';
+  await run("runEvent('ask')");
+  assert.equal(sent[1].at(-1).content,get('#ask').value);
+  await run("runEvent('retry')");
+  assert.equal(sent.length,3);
+  for(const [system,material] of sent){
+    assert(system.content.includes(prompt));
+    assert.equal(material.content,sent[0][1].content);
+  }
+  assert.doesNotMatch(JSON.stringify(sent),/UNRELATED_PRIVATE_INSTRUCTIONS|NEW_INSTRUCTIONS|MISLEADING_DOC|notes\.txt|main\.py|core\.py/);
+  for(const [,body] of requests.filter(([url])=>url==='/api/run')){
+    assert.deepEqual(body.skill,task.skill);
+    assert(!('skills' in body));
+  }
+});
+
+test('A text skill sees the current draft only, and switching to a built-in action drops skill settings',async t=>{
+  const ui=await projectUI(t,project);
+  const {get,run,uiEvents,requests,sent}=ui;
+  await run("runEvent('mode','text')");
+  const source='课程笔记\n整理第二节中的三个概念。';
+  uiEvents.input({target:{id:'typed',value:source}});
+  const id=await createUISkill(ui,'对照表','请按术语生成表格。');
+  await run(`runEvent('skill-use','${id}')`);
+  assert.equal(run('result.kind'),'text');
+  assert.match(get('#content').innerHTML,/对照表/);
+  assert.match(sent[0][0].content,/请按术语生成表格/);
+  assert(sent[0][1].content.includes(JSON.stringify(source)));
+  assert.doesNotMatch(JSON.stringify(sent[0]),/stage\.py|main\.py|MISLEADING_DOC/);
+  await run("runEvent('other','summary')");
+  assert.equal(run('result.action'),'summary');
+  assert.equal(sent.length,2);
+  assert.doesNotMatch(sent[1][0].content,/请按术语生成表格/);
+  const tasks=requests.filter(([url])=>url==='/api/run').map(([,body])=>body);
+  assert.equal(tasks[0].skill.id,id);
+  assert(!('skill' in tasks[1]));
+});
+
+test('Offline lesson links to source pages, switches study modes and keeps the answer key closed',async()=>{
+  const {run,get}=renderer(),page=get('#content');
+  await run("runEvent('deck-example')");
+  assert.match(page.innerHTML,/预制课件示例/);
+  await run("runEvent('execute','slides')");
+  assert.match(page.innerHTML,/class="pageRef" data-act="deck-jump" data-id="3"/);
+  assert.equal((page.innerHTML.match(/data-id="slides"/g)||[]).length,1);
+  await run("runEvent('deck-jump','3')");
+  assert.match(get('#deckReaderPage').innerHTML,/如何移动边界/);
+  await run("runEvent('deck-jump','87')");
+  assert.equal(run('result.slideView.current'),3);
+  assert.match(run("outputText()"),/〔第 3 页〕/);
+  assert.doesNotMatch(run("outputText()"),/\[\[P/);
+  await run("runEvent('deck-run','review')");
+  assert.match(page.innerHTML,/考前必会/);
+  await run("runEvent('deck-run','quiz')");
+  assert.match(page.innerHTML,/先独立作答.*<details class="quizKey"><summary>查看参考答案与解析<\/summary>/s);
+  await run("runEvent('other','slides')");
+  assert.equal(run("result.study"),'summary');
+  assert.doesNotMatch(page.innerHTML,/class="quizKey"/);
+});
+
+test('Slide ranges retain the original indices and only selected text goes to the model and history',async t=>{
+  const ui=await projectUI(t,project);
+  const {run,get,uiEvents,requests,sent}=ui;
+  await run("runEvent('mode','file')");
+  await run("selectedFile=Deck.create('课堂笔记.pptx',{pages:['OMIT_1','概念 A','OMIT_3','计算 B'],notes:['','NOTE_A','OMIT_NOTE','NOTE_B']});home()");
+  const skill=await createUISkill(ui,'知识点卡片','MAKE_CARDS');
+  uiEvents.input({target:{id:'deckRange',value:'4，2-2, 4'}});
+  await run("runEvent('execute','slides')");
+  const summary=requests.find(([path])=>path==='/api/run')[1];
+  assert.equal(summary.source,'〔第 2 页〕\n概念 A\n\n〔第 4 页〕\n计算 B');
+  assert.equal(summary.study,'summary');
+  assert(!('deck' in summary));
+  assert.doesNotMatch(JSON.stringify([summary,sent]),/OMIT|NOTE_|MAKE_CARDS/);
+  const record=run("result.id");
+  assert(record);
+  await run("runEvent('back')");
+  await uiEvents.change({target:{id:'deckNotes',checked:true}});
+  await run("runEvent('skill-use','"+skill+"')");
+  assert.equal(sent.length,2);
+  assert.match(sent[1][0].content,/MAKE_CARDS/);
+  assert.match(sent[1][1].content,/NOTE_A.*NOTE_B/s);
+  assert.doesNotMatch(JSON.stringify(sent[1]),/OMIT/);
+  await run("runEvent('record','"+record+"')");
+  assert.equal(run('result.slideView.indices.join()'),'2,4');
+  assert.doesNotMatch(run('result.source'),/OMIT|NOTE_/);
+  await run("runEvent('deck-next')");
+  assert.match(get('#deckReaderPage').innerHTML,/计算 B/);
+  const link=run("Deck.answer('[[P3]] [[P4]]',result,true)");
+  assert.match(link,/页码超出选段/);
+  assert.doesNotMatch(link,/data-id="3"/);
+  assert.match(link,/data-id="4"/);
+});
+
+test('Invalid, empty or oversized selections block requests until the range is corrected',async()=>{
+  const {run,get,uiEvents}=renderer();
+  await run("importFile(new File(['legacy'], '课件.ppt'))");
+  assert.match(get('#content').innerHTML,/另存为 .pptx/);
+  await run("selectedFile=Deck.create('讲义.pdf',{pages:['','x'.repeat(60000),'<img src=x>\\n\\n〔第 4 页〕\\n内容']});home()");
+  assert.match(get('#content').innerHTML,/请缩小页码范围/);
+  assert.match(get('#content').innerHTML,/用普通文档方式总结/);
+  for(const value of ['1','2','4','2-1','3,','0','1.2']){
+    uiEvents.input({target:{id:'deckRange',value}});
+    await run("runEvent('execute','slides')");
+    assert.match(get('#deckInfo').innerHTML,/deckError/);
+    assert.equal(run('page'),'home');
+    assert(!get('#dialog').open);
+  }
+  uiEvents.input({target:{id:'deckRange',value:'1, 3'}});
+  assert.doesNotMatch(get('#deckInfo').innerHTML,/deckError/);
+  assert.match(get('#deckInfo').innerHTML,/1 页未提取到文字/);
+  await run("runEvent('deck-next')");
+  assert.match(get('#deckHomePage').innerHTML,/&lt;img/);
+  assert.equal(run("Deck.restore(selectedFile).indices.join()"),'1,3');
+  await run("importFile(new File(['普通文件'], '文件.txt'))");
+  assert.match(get('#content').innerHTML,/data-id="summary"/);
+  assert.doesNotMatch(get('#content').innerHTML,/data-id="slides"/);
 });

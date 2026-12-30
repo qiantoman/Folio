@@ -1,0 +1,62 @@
+.badge.slides{background:var(--sky);color:var(--blue)}
+.deckPreview{border:1px solid var(--line);border-radius:13px;background:var(--bed);overflow:hidden}
+.deckPreview .previewtop{padding:7px 15px;font-size:14px;background:var(--surface)}
+.deckPreview .previewtop .row>.ic{color:var(--green)}
+.deckBody{display:grid;grid-template-columns:minmax(0,1fr) minmax(260px,33%)}
+.deckSettings{padding:16px 18px;display:flex;flex-direction:column;align-items:stretch;border-left:1px solid var(--line);gap:9px;justify-content:center;background:var(--surface);min-width:0}
+.deckSettings label{font-weight:600;font-size:13px}
+.deckSettings .deckCheck{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:400;width:fit-content;cursor:pointer}
+.deckCheck input{margin:0}
+#deckRange{width:100%;padding:9px 11px;font-size:14px;min-height:38px}
+#deckInfo{font-size:12px;line-height:1.55;color:var(--muted)}
+.deckError{color:var(--warn)}
+#deckHomePage,#deckReaderPage{min-width:0;min-height:0;display:flex;flex-direction:column}
+#deckReaderPage{flex:1}
+.slidePage{display:flex;flex:1;flex-direction:column;min-height:0}
+.slideNav,.slideOptions{display:flex;align-items:center;gap:5px}
+.slideNav{color:var(--green);font-size:13px;padding:9px 15px 2px;font-weight:600;font-variant-numeric:tabular-nums}
+.slideNav .muted{margin-left:auto;font-size:12px}
+.slideNav .iconbtn{width:28px;height:28px;border:1px solid var(--line);background:var(--surface);color:var(--green)}
+.slideNav .iconbtn:hover:enabled{background:var(--mint)}
+.slideNav .ic{width:16px;height:16px}
+.slideNav span:first-of-type{text-align:center;min-width:65px}
+.slideText{padding:10px 22px 20px;flex:1;overflow:auto;overflow-wrap:anywhere;white-space:pre-wrap;font-size:15px;line-height:1.85;outline-offset:-3px;tab-size:5}
+.slideText h3{margin:0 0 9px;font-size:18px;letter-spacing:-.25px;line-height:1.5}
+#deckHomePage .slideText{height:145px;flex:1 1 145px;max-height:190px;font-size:14px}
+.slideOptions{gap:8px}
+.slideOptions button{flex:1;min-width:0;min-height:36px;padding:5px;gap:5px;border-radius:9px;border:1px solid var(--line);background:var(--surface);font-size:13px;color:var(--text);white-space:nowrap}
+.slideOptions button .ic{width:16px;height:16px;color:var(--green)}
+.slideOptions button:hover:enabled,.slideOptions button[aria-pressed=true]{background:var(--mint);color:var(--green);border-color:var(--dashed)}
+.deckSettings .plainSummary{font-size:12px;align-self:flex-start;min-height:20px}
+.pane>.slideOptions{padding:9px 15px;flex:none;background:var(--bed);border-bottom:1px solid var(--line)}
+.pageRef{background:var(--mint);padding:2px 7px;margin:0 2px;vertical-align:baseline;border-radius:6px;font-size:12px;font-weight:550;color:var(--green);line-height:1.6}
+.pageRef:hover{text-decoration:underline}
+.quizKey{margin:18px 0 3px;border-top:1px solid var(--line)}
+.quizKey summary{cursor:pointer;color:var(--green);font-size:14px;font-weight:600;padding:12px 0}
+.quizKey summary:hover{text-decoration:underline}
+.reader:has(#deckReaderPage) .taskgroup{flex-wrap:wrap}
+.reader:has(#deckReaderPage) .tab{white-space:nowrap}
+@media(max-width:960px){
+ .reader:has(#deckReaderPage) .taskgroup>.tiny{display:none}
+ .pane>.slideOptions{gap:4px;padding:8px 9px}
+ .pane>.slideOptions button{font-size:12.5px;gap:3px}
+}
+@media(max-width:650px){
+ .deckBody{grid-template-columns:minmax(0,1fr)}
+ .deckSettings{border:0;border-top:1px solid var(--line);padding:11px 13px;gap:6px}
+ .slideNav{padding:8px 11px 2px}
+ .slideText{padding:9px 14px 15px}
+ #deckHomePage .slideText{max-height:129px;flex-basis:118px}
+ .deckPreview .previewtop{padding:4px 9px}
+ .reader:has(#deckReaderPage) .taskgroup{gap:6px}
+ .reader:has(#deckReaderPage) .taskgroup .tab{padding:0 8px;gap:4px;font-size:13px}
+ .reader:has(#deckReaderPage) .taskgroup .target{margin-left:auto}
+ .reader .panes>.pane:has(#deckReaderPage){height:clamp(248px,38dvh,400px);min-height:248px}
+}
+@media(max-width:386px){
+ .pane>.slideOptions button .ic{display:none}
+ .reader:has(#deckReaderPage) .taskgroup .tab{padding:0 6px;font-size:12px}
+}
+@media(max-width:460px){
+ .reader:has(#deckReaderPage) .subhead .tiny{display:none}
+}

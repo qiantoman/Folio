@@ -13,6 +13,7 @@ const print=message=>console.log('  '+message);
 const runtime=['desktop.mjs','clipboard-preload.cjs',
   'client/clipboard.css','client/clipboard.js','client/codeview.js','client/codeview.css','client/repository.js','client/repository.css',
   'client/structure.js','client/reading.js','client/trace.js','client/walk.js','client/follow.js','client/logicmap.js','client/study.js','client/logicmap.css','client/study.css',
+  'client/pptx.js','client/deck.js','client/deck.css','client/skills.js','client/skills.css',
   'client/index.html','client/main.js','client/icons.js','client/view.css','client/mark.svg',
   'lib/actions.mjs','lib/app.mjs','lib/auth.mjs','lib/network.mjs','lib/providers.mjs','lib/sources.mjs','lib/github-limits.mjs','lib/archive.mjs','lib/state.mjs',
   'client/vendor/pdf/pdf.min.mjs','client/vendor/pdf/pdf.worker.min.mjs','licenses/Lucide.txt','licenses/PDF.js.txt'];
