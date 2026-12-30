@@ -58,7 +58,7 @@ test('Installed files are selected explicitly, PDFs and icons are preserved and 
   const {start}=await import(pathToFileURL(join(src,'lib/app.mjs')));
   const s=await start({dir:join(dir,'data'),http:async()=>{throw Error('offline');}});
   try{
-    for(const item of ['/','/main.js','/clipboard.js','/clipboard.css','/codeview.js','/codeview.css','/repository.js','/repository.css','/vendor/pdf/pdf.worker.min.mjs']){
+    for(const item of ['/','/main.js','/clipboard.js','/clipboard.css','/codeview.js','/codeview.css','/repository.js','/repository.css','/structure.js','/reading.js','/logicmap.js','/study.js','/logicmap.css','/study.css','/vendor/pdf/pdf.worker.min.mjs']){
       const r=await fetch(s.origin+item);assert(r.ok);await r.arrayBuffer();
     }
     const status=await fetch(s.origin+'/api/status',{method:'POST',headers:{origin:s.origin,'Content-Type':'application/json',

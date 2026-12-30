@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {deflateRawSync} from 'node:zlib';
 
 const read=name=>readFileSync(new URL('../client/'+name,import.meta.url),'utf8');
-const source=['icons.js','clipboard.js','codeview.js','repository.js','main.js'].map(read).join('\n');
+const source=['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','logicmap.js','study.js','main.js'].map(read).join('\n');
 function renderer(){
   const nodes=new Map(),uiEvents={},download=[];
   const get=id=>{
@@ -200,7 +200,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
-async function projectUI(t,files){
+async function projectUI(t,files,settings={}){
   const dir=mkdtempSync(join(tmpdir(),'folio-repo-'));
   const opened=[],upstream=[],requests=[],sent=[],copied=[];
   const tree=Object.entries(files).map(([path,text],i)=>({path,sha:String(i+1).padStart(40,'0'),type:'blob',
@@ -217,7 +217,9 @@ async function projectUI(t,files){
     if(url.endsWith('/api/chat')){
       const {messages}=JSON.parse(options.body);sent.push(messages);
       const lineMode=messages[0].content.includes('逐行精读');
-      const answer=lineMode?'选段中的返回语句 [[F1:3]]':'先调用 [[F1:2]]，再转入 [[F2:2-3]]，最后 [[F3:2]]。错误引用 [[F1:3999]]。<img src=x>';
+      const route=messages[0].content.includes('"steps"');
+      if(route&&settings.failRoute)return Response.json({error:'模型不可用'},{status:503});
+      const answer=route?settings.routeAnswer:lineMode?'选段中的返回语句 [[F1:3]]':'先调用 [[F1:2]]，再转入 [[F2:2-3]]，最后 [[F3:2]]。错误引用 [[F1:3999]]。<img src=x>';
       return new Response(JSON.stringify({message:{content:answer},done:true})+'\n');
     }
     throw Error('Unexpected endpoint '+url);
@@ -235,7 +237,7 @@ async function projectUI(t,files){
   live.document.documentElement.hasAttribute=()=>false;
   const html=await (await fetch(server.origin)).text();
   const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
-  assert.deepEqual(scripts,['icons.js','clipboard.js','codeview.js','repository.js','main.js']);
+  assert.deepEqual(scripts,['icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','logicmap.js','study.js','main.js']);
   await run(scripts.map(read).join('\n'));
   await run("preference({provider:'ollama',model:'local'})");
   await run("runEvent('mode','github')");
@@ -413,4 +415,126 @@ test('Large selections split at 30 lines, persist exact offsets and continue aft
   await run("runEvent('record',result.id)");
   assert.match(get('#content').innerHTML,/data-line="830"/);
   assert.doesNotMatch(get('#content').innerHTML,/data-line="1"|data-line="829"/);
+});
+
+const routeAnswer=JSON.stringify({steps:[
+  {file:'F2',start:2,end:3,title:'跟进 process',goal:'传给 scale 的值是什么？',explanation:'先加五。<img src=x>'},
+  {file:'F9',start:1,end:1,title:'文件不存在',goal:'?',explanation:'!'},
+  {file:'F1',start:1,end:99,title:'行号越界',goal:'?',explanation:'!'},
+  {file:'F3',start:1,end:2,title:'看返回值',goal:'如何计算？',explanation:'乘以 73。'}
+]});
+
+test('GitHub actions are exclusive, file and logic views follow the same source without AI',async t=>{
+  const {get,run,uiEvents,requests,sent,upstream}=await projectUI(t,project);
+  const home=get('#content'),side=get('#repoWorkspace');
+  assert.match(home.innerHTML,/讲解项目[\s\S]+智能阅读[\s\S]+项目地图/);
+  assert.doesNotMatch(home.innerHTML,/data-id="(translate|summary)"/);
+  const calls=upstream.length;
+  await run("runEvent('execute','map')");
+  assert.match(home.innerHTML,/文件视图[\s\S]*逻辑视图/);
+  assert.match(home.innerHTML,/lm-edges/);assert.match(home.innerHTML,/lm-current/);
+  assert.doesNotMatch(home.innerHTML,/data-id="(translate|summary)"|MISLEADING_DOC/);
+  await uiEvents.change({target:{id:'repoMapModule',value:'1:0:0'}});
+  assert.equal(run('repo.path'),'stage.py');
+  assert.match(side.outerHTML,/lm-def/);
+  await run("runEvent('repo-map-jump','1:2:3')");
+  assert.equal((side.outerHTML.match(/fc-line is-selected/g)||[]).length,2);
+  await run("runEvent('repo-map-jump','0:12:32')");
+  assert.equal(run('repo.path'),'stage.py');
+  await run("runEvent('study-view','files')");
+  assert.match(side.outerHTML,/repoSearch/);assert.doesNotMatch(side.outerHTML,/lm-edges/);
+  assert.match(side.outerHTML,/title="stage\.py · [^"]*定义 process/);
+  await run("runEvent('repo-file','core.py')");
+  await run("runEvent('study-view','logic')");
+  assert.equal(run('repo.path'),'core.py');
+  assert.equal(upstream.length,calls);assert.equal(sent.length,0);
+  assert.equal(requests.some(([url])=>url==='/api/run'),false);
+  await run("runEvent('back')");
+  for(const mode of ['file','photo','text']){
+    await run("runEvent('mode','"+mode+"')");
+    assert.match(home.innerHTML,/data-id="summary"[\s\S]*data-id="translate"/);
+    assert.doesNotMatch(home.innerHTML,/data-id="(route|map)"/);
+  }
+});
+
+test('Smart reading validates targets, opens code, resumes via map and history without another request',async t=>{
+  const {run,get,sent,requests}=await projectUI(t,project,{routeAnswer});
+  const page=get('#content');
+  await run("runEvent('execute','route')");
+  assert.equal(run('result.error'),'');
+  assert.equal(sent.length,1);
+  assert.match(sent[0][0].content,/"steps"/);
+  assert.doesNotMatch(JSON.stringify(sent),/MISLEADING_DOC|unselected note/);
+  assert.match(page.innerHTML,/跟进 process/);assert.match(page.innerHTML,/已略过 2 个/);
+  assert.match(page.innerHTML,/&lt;img/);
+  assert.doesNotMatch(page.innerHTML,/文件不存在|行号越界|<img src=x>|"steps"|data-id="(translate|summary)"/);
+  assert.match(run('outputText()'),/stage\.py#L2-L3/);
+  assert.equal(run('repo.path'),'stage.py');
+  assert.equal((page.innerHTML.match(/fc-line is-selected/g)||[]).length,2);
+  await run("runEvent('study-next')");
+  assert.equal(run('repo.path'),'core.py');
+  const id=run('result.id');assert.ok(id);
+  const update=requests.find(([url])=>url==='/api/reading-progress');
+  assert.deepEqual(update[1],{id,index:1,done:[0]});
+  await run("runEvent('other','map')");
+  await run("runEvent('repo-map-jump','0:1:2')");
+  assert.equal(run('repo.path'),'main.py');
+  await run("runEvent('other','route')");
+  assert.equal(run('result.parent'),null);
+  assert.equal(run('repo.path'),'core.py');
+  await run("runEvent('history')");
+  await run("runEvent('record','"+id+"')");
+  assert.equal(run('result.workspace.path'),'core.py');
+  assert.equal(run('result.guide.index'),1);
+  assert.equal(run('result.guide.done.has(0)'),true);
+  await run("runEvent('study-step','0')");
+  assert.equal(run('result.workspace.path'),'stage.py');
+  await run("runEvent('study-step','1')");
+  await run("runEvent('study-next')");
+  assert.match(page.innerHTML,/全部读完/);
+  assert.equal(sent.length,1);
+  await run("runEvent('repo-lines')");
+  assert.match(page.innerHTML,/返回阅读路线/);
+  assert.doesNotMatch(page.innerHTML,/data-id="(translate|summary)"/);
+  await run("runEvent('back')");
+  assert.equal(run('result.workspace.path'),'core.py');
+  assert.equal(run('result.guide.done.size'),2);
+  assert.equal(sent.length,2);
+});
+
+test('Local smart reading never requires a model, refuses documentation-only input, and skips unselected files',async t=>{
+  const {run,get,sent,requests}=await projectUI(t,project);
+  await run("prefs.model='';runEvent('repo-file','README.md')");
+  await run("runEvent('repo-only')");
+  await assert.rejects(run("runEvent('execute','route')"),/只勾选了文档/);
+  await run("runEvent('repo-file','stage.py')");
+  await run("runEvent('repo-only')");
+  await run("runEvent('execute','route')");
+  assert.equal(run("result.guide.steps.every(s=>s.path==='stage.py')"),true);
+  assert.doesNotMatch(run('result.source'),/main\.py|README\.md|core\.py/);
+  assert.match(get('#content').innerHTML,/本地路线/);
+  await run("runEvent('study-toggle')");
+  assert.equal(sent.length,0);
+  assert.equal(requests.some(([p])=>['/api/run','/api/reading-progress'].includes(p)),false);
+});
+
+test('An unusable route falls back to checked lines without another prompt or disabled history writes',async t=>{
+  const {run,get,sent,requests}=await projectUI(t,project,{routeAnswer:'{"steps":[{"file":"F999","start":1,"end":1}]}'});
+  await run("preference({history:false})");
+  await run("runEvent('execute','route')");
+  assert.match(get('#content').innerHTML,/模型未返回可定位的章节/);
+  assert.equal(run('result.guide.fallback'),true);
+  assert.ok(run('repo.first'));
+  await run("runEvent('study-next')");
+  assert.equal(sent.length,1);
+  assert.equal(requests.some(([p])=>p==='/api/reading-progress'),false);
+});
+
+test('A failed route offers manual retry or local reading without an automatic retry',async t=>{
+  const {run,get,sent}=await projectUI(t,project,{failRoute:true});
+  await run("runEvent('execute','route')");
+  assert.match(get('#content').innerHTML,/本次路线未生成/);
+  await run("runEvent('study-local')");
+  assert.match(get('#content').innerHTML,/本地路线/);
+  assert.equal(sent.length,1);
 });

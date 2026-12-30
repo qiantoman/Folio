@@ -12,10 +12,15 @@ const actions=[
   ['summary','ListCollapse','总结','提炼重点与结论'],
   ['translate','Languages','翻译','翻译全文，保留结构']
 ];
+const githubActions=[
+  ['explain','BookOpen','讲解项目','跟着一次调用读源码'],
+  ['route','NotebookText','智能阅读','生成路线，分章读代码'],
+  ['map','Network','项目地图','切换文件与逻辑视图']
+];
 const modes=[['file','FileText','文件'],['photo','Image','照片'],['github','Git','GitHub'],['text','Type','文本']];
 const languages=['简体中文','English','繁體中文','日本語','Español','Français','Deutsch','한국어'];
 const limit=60000;
-const keyFor=id=>actions.find(a=>a[0]===id) || actions[0];
+const keyFor=id=>actions.find(a=>a[0]===id)||githubActions.find(a=>a[0]===id)||actions[0];
 const badge=id=>'<span class="badge '+id+'">'+icon(keyFor(id)[1])+'</span>';
 const btn=(act,i,title)=>`<button class="iconbtn" title="${esc(title)}" aria-label="${esc(title)}" data-act="${act}">${icon(i)}</button>`;
 const op=(id,label,active)=>`<option value="${esc(id)}" ${id===active?'selected':''}>${esc(label)}</option>`;
@@ -148,8 +153,8 @@ function home(){
   const sample=pickSource()?.sample;
   const browsing=mode==='github'&&repo&&!busy;
   root.innerHTML=`<div class="shell${browsing?' repoHome':''}">
-    <div class="intro"><h1>今天想读点什么？</h1>
-      <p>用你自己的 AI，讲解、总结或翻译手边的资料。</p>${$('#sail').innerHTML}
+    <div class="intro"><h1>${mode==='github'?'今天想读哪个项目？':'今天想读点什么？'}</h1>
+      <p>${mode==='github'?'从一个仓库出发，读懂代码和模块之间的关系。':'用你自己的 AI，讲解、总结或翻译手边的资料。'}</p>${$('#sail').innerHTML}
     </div>
     <section class="surface import" aria-label="导入资料">
       <div class="sectionhead">${tabs(modes,mode,'mode',!!busy)}
@@ -160,11 +165,11 @@ function home(){
       <div id="hint" role="alert" class="hint" ${hint?'':'hidden'}>${esc(hint)}</div>
     </section>
     <div class="toolhead"><h2>快捷操作</h2>${sample?'<span class="muted">预制示例 · 简体中文</span>':langPicker()}</div>
-    <section class="tiles" aria-label="快捷操作">${actions.map(([id,i,title,sub])=>`
+    <section class="tiles" aria-label="快捷操作">${(mode==='github'?githubActions:actions).map(([id,i,title,sub])=>`
       <button class="surface tile" data-act="execute" data-id="${id}" ${busy?'disabled':''}>${badge(id)}
-      <span><strong>${mode==='github'&&id==='explain'?'讲解项目':title}</strong><small>${mode==='github'?({explain:'跟着一次调用读源码',summary:'梳理模块与数据流',translate:'翻译注释与文档'})[id]:sub}</small></span>${icon('ArrowUpRight')}</button>`).join('')}</section>
+      <span><strong>${title}</strong><small>${sub}</small></span>${icon('ArrowUpRight')}</button>`).join('')}</section>
     ${notice()}
-    <div class="safe">${icon('ShieldCheck')}${sample?'示例内容已预置，不会调用模型或消耗额度。':preview?'离线预览 · 请点「试试示例」体验完整界面。':mode==='github'?'点文件名预览，勾选文件用于项目讲解。点击操作后才会发送到模型。':mode==='photo'?'照片在本机预处理。使用讲解、总结或翻译时，需选择支持图片的模型。':'原文在本机解析，点击操作后才会发送给所选模型。'}</div>
+    <div class="safe">${icon('ShieldCheck')}${sample?'示例内容已预置，不会调用模型或消耗额度。':preview?'离线预览 · 请点「试试示例」体验完整界面。':mode==='github'?'勾选源码用于讲解和智能阅读。项目地图仅在本机生成。':mode==='photo'?'照片在本机预处理。使用讲解、总结或翻译时，需选择支持图片的模型。':'原文在本机解析，点击操作后才会发送给所选模型。'}</div>
   </div>`;
   if(browsing)Repo.reveal(repo);
 }
@@ -216,15 +221,16 @@ function markdown(value,snapshot){
 function viewResult(){
   page='reader';paintHeader();
   const r=result,desc=keyFor(r.action)[2],running=!!controller;
+  if(r.workspace&&['route','map'].includes(r.action))return Study.render(r,running);
   const photo=r.kind==='photo';
   const content=r.turns.map((t,i)=>(t.question?'<p class="bubble">'+esc(t.question)+'</p>':'')+
     markdown(t.answer,r.snapshot)+(i===0&&r.action==='explain'&&r.snapshot?Repo.audit(r.snapshot,t.answer):'')).join('');
   root.innerHTML=`<div class="reader${r.workspace?' repoReader':''}">
-    <div class="sectionhead">
+    ${r.kind==='github'?Study.head(r,running):`<div class="sectionhead">
       <button class="textbtn" data-act="back" ${running?'disabled':''}>${icon('ArrowLeft')}${r.parent?'返回原讲解':r.fromHistory?'返回历史记录':'返回工作台'}</button>
       <div class="taskgroup">${tabs(actions,r.action,'other',running)}
        ${r.sample?'<span class="pill">预制示例</span>':langPicker(running)}</div>
-    </div>
+    </div>`}
     <div class="panes"><section class="surface pane${r.workspace?' repoPane':''}">
       ${r.workspace?Repo.workspace(r.workspace,true,running):`<div class="subhead"><div class="row shrink">${icon(sourceIcon(r.kind))}<h2 class="cut" title="${esc(r.title)}">${esc(r.title)}</h2></div>${photo?btn('expand-photo','Maximize2','放大照片'):btn('copy-source','Copy','复制原文')}</div>
       ${photo?`${photoButton(r)}
@@ -270,6 +276,7 @@ async function execute(action,doc=pickSource(),question=''){
   if(controller||busy)return;
   if(doc?.kind==='github'&&doc.docs){
     if(doc.loading){toast('请等待文件载入。');return;}
+    if(action==='map'||action==='route')return Study.start(doc,action);
     doc=Repo.plan(doc,'project',prefs.provider);
   }else if(doc?.workspace&&doc.plannedFor&&doc.plannedFor!==prefs.provider){
     doc=Repo.plan(doc.workspace,doc.scope,prefs.provider);
@@ -277,7 +284,7 @@ async function execute(action,doc=pickSource(),question=''){
   if(!doc?.source?.trim()){
     if(mode==='github'&&address.trim()){
       await importRepo();
-      if(repo&&page==='home'&&mode==='github'&&repo.included.size)return execute(action);
+      if(repo&&page==='home'&&mode==='github'&&(repo.included.size||action==='map'))return execute(action);
       return;
     }
     if(mode==='photo'){$('#photo-picker').click();toast('选好照片后即可使用快捷操作。');}
@@ -299,7 +306,8 @@ async function execute(action,doc=pickSource(),question=''){
   if(!question){
     const previous=page==='reader'&&doc.workspace&&result?.workspace===doc.workspace?result:null;
     // Keep a way back to the project while reading individual functions.
-    const parent=previous&&(doc.repeat?previous.parent:(previous.parent||previous));
+    const parent=previous&&(doc.repeat?previous.parent:
+      (['map','route'].includes(previous.action)&&['lines','file'].includes(doc.scope)?previous:previous.parent||previous));
     result={...asDocument(doc),workspace:doc.workspace,snapshot:doc.snapshot,parent,
       action,language:prefs.language,turns:[],fromHistory:page==='reader'&&!!result?.fromHistory};
   }
@@ -328,9 +336,11 @@ async function execute(action,doc=pickSource(),question=''){
         if(ev.error)throw new Error(ev.error);
         if(ev.piece){
           answer+=ev.piece;
-          const box=$('#answer'),follow=box.scrollHeight-box.scrollTop-box.clientHeight<70;
-          $('#generation').hidden=true;$('#stream').append(document.createTextNode(ev.piece));
-          if(follow)box.scrollTop=box.scrollHeight;
+          if(action!=='route'){
+            const box=$('#answer'),follow=box.scrollHeight-box.scrollTop-box.clientHeight<70;
+            $('#generation').hidden=true;$('#stream').append(document.createTextNode(ev.piece));
+            if(follow)box.scrollTop=box.scrollHeight;
+          }
         }
         if(ev.done){
           r.turns.push({question,answer});r.id=ev.id;r.pending='';completed=true;
@@ -342,7 +352,7 @@ async function execute(action,doc=pickSource(),question=''){
   }catch(e){
     if(!completed){
       r.error=controller.signal.aborted?'已停止生成，本次结果未保存。':e.message==='Failed to fetch'?'本机服务已断开。':e.message;
-      r.partial=answer;
+      r.partial=action==='route'?'':answer;
       if(!controller.signal.aborted&&r.provider==='chatgpt'){
         auth=await api('status').catch(()=>auth);
         paintHeader();
@@ -374,7 +384,7 @@ function modelPanel(){
   const canRun=catalog.some(m=>m.id===whichModel);
   const busyAuth=!!auth.waiting;
   const issue=gpt&&!busyAuth&&!preview&&auth.issue;
-  const manual=gpt&&!busyAuth&&!preview&&pendingAction&&!pendingAction.question&&(!enabled||issue||connectMessage);
+  const manual=pendingAction?.action!=='route'&&gpt&&!busyAuth&&!preview&&pendingAction&&!pendingAction.question&&(!enabled||issue||connectMessage);
   const photo=manual&&pendingAction.doc.kind==='photo';
   const providerTabs=tabs([['chatgpt','Cloud','ChatGPT'],['ollama','Laptop','Ollama']],provider,'provider',busyAuth);
   let content='';
@@ -645,6 +655,7 @@ async function importRepo(){
   }finally{if(repoController===req)repoController=null;}
 }
 function outputText(){
+  if(result.guide)return Study.output(result);
   return result.turns.map(t=>(t.question?'## '+t.question+'\n\n':'')+
     (result.snapshot?Repo.cite(t.answer,result.snapshot,text=>text,true):t.answer)).join('\n\n');
 }
@@ -683,10 +694,11 @@ function exitSample(){if(selectedFile?.sample){selectedFile=previousFile;previou
 async function runEvent(act,id,shift=false){
   if(controller&&!act.startsWith('repo-')&&!['stop','copy-source','copy','download','theme','manage','close','expand-photo','zoom-photo'].includes(act)){toast('请等待生成完成，或点击停止生成。');return;}
   if(page==='home'&&act!=='theme'){hint='';const el=$('#hint');if(el)el.hidden=true;}
+  if(act.startsWith('study-')||act==='repo-map-jump')return Study.handle(act,id);
   if(act.startsWith('repo-'))return Repo.handle(act,id,shift);
   switch(act){
     case 'home':cancelImport();home();break;
-    case 'back':if(result.parent){result=result.parent;viewResult();break;}if(result.fromHistory)return runEvent('history');home();break;
+    case 'back':if(result.parent){result=result.parent;if(result.guide)Study.point(result);viewResult();break;}if(result.fromHistory)return runEvent('history');home();break;
     case 'own':
       if(result?.kind==='photo'){mode='photo';if(selectedPhoto?.sample){selectedPhoto=previousPhoto;previousPhoto=null;}}
       else{exitSample();mode='file';}
@@ -723,7 +735,17 @@ async function runEvent(act,id,shift=false){
     case 'importRepo':await importRepo();break;
     case 'cancel-import':cancelImport();home();break;
     case 'execute':await execute(id);break;
-    case 'other':if(!result.sample&&result.action===id&&result.language===prefs.language&&!result.error)break;await execute(id,taskFor(result));break;
+    case 'other':{
+      if(!result.sample&&result.action===id&&result.language===prefs.language&&!result.error)break;
+      if(result.kind==='github'){
+        if(!result.workspace){
+          if(id==='explain')return execute('explain',taskFor(result));
+          toast('旧版历史未包含独立源码文件，请在工作台重新导入仓库。');break;
+        }
+        return execute(id,result.workspace);
+      }
+      await execute(id,taskFor(result));break;
+    }
     case 'ask':{
       const q=$('#ask').value.trim();if(q)await execute(result.action,taskFor(result),q);else $('#ask').focus();break;
     }
@@ -734,7 +756,7 @@ async function runEvent(act,id,shift=false){
     case 'copy':await copy(outputText());break;
     case 'download':download();break;
     case 'history':cancelImport();if(!preview)recent=await api('history');showHistory();break;
-    case 'record':result={...await api('get',{id}),fromHistory:true};if(result.kind==='github')Repo.restore(result);viewResult();break;
+    case 'record':await Study.wait();result={...await api('get',{id}),fromHistory:true};if(result.kind==='github')Repo.restore(result);viewResult();break;
     case 'delete':confirmDelete(id);break;
     case 'clear-all':confirmDelete('');break;
     case 'confirmDelete':
@@ -811,6 +833,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('change',async e=>{
   const node=e.target;
   try{
+    if(node.id==='repoMapModule')return await Study.handle('repo-map-jump',node.value);
     if(node.dataset?.include)return await Repo.include(node.dataset.include,node.checked);
     if(node.id==='picker'){const file=node.files[0];node.value='';await importFile(file);}
     if(node.id==='photo-picker'){const file=node.files[0];node.value='';await importPhoto(file);}
