@@ -343,3 +343,90 @@ For $8\le n<16$, the maximum is 4. At $n=16$ it rises to 5. [[P4]]
     draw,visual:n=>tr(visual,englishVisual)[n-1]
   };
 })();
+
+// This tiny Python project goes through the same file tree, local indexer and
+// walkthrough as imported code. Only the commentary is prewritten.
+const ProjectLesson=(()=>{
+  const tr=(zh,en)=>globalThis.FolioEnglish?en:zh;
+  const files=[
+    {
+      path:'main.py',
+      content:'from checkout import total\n\nprint(total(4))',
+      start:3,
+      zh:['四张票多少钱？','先找到购票数量。','程序要先算出 total(4) 的结果，才能把它打印出来。沿着 total 的调用去 checkout.py，看看数字 4 被交给了谁。'],
+      en:['How much for four tickets?','Where does the order size come from?','Before print can display a number, Python must evaluate total(4). Follow that call into checkout.py to see where the 4 goes.'],
+      lines:{
+        1:['从 checkout.py 引入总价函数 total，方便下一行直接调用。','Import the total function from checkout.py for the next statement.'],
+        3:['把购票数量 4 传给 total。等它算出总价，print 才输出结果。','Pass 4 as the ticket count to total. Once it returns, print displays the cost.']
+      }
+    },
+    {
+      path:'checkout.py',
+      content:'from pricing import ticket_price\n\n\ndef total(count):\n    price = ticket_price(count)\n    return price * count',
+      start:4,
+      zh:['总价还缺哪个数？','找出单价和总价分别存在哪里。','count 已经是 4，但第 6 行还需要单价。因此第 5 行会先进入 ticket_price，拿到的返回值才会存入 price。'],
+      en:['What is still missing?','Distinguish the price of one ticket from the order total.','We already know count is 4. Line 6 also needs a unit price. Line 5 calls ticket_price and stores the returned amount in price.'],
+      lines:{
+        1:['从 pricing.py 引入单价函数。定价规则只需要在一个地方维护。','Import the unit price function from pricing.py so the pricing rule lives in one place.'],
+        4:['定义计算总价的函数。调用 total(4) 时，参数 count 的值就是 4。','Define the function that calculates the total. Calling total(4) sets count to 4.'],
+        5:['按购票数量查询一张票的价格，返回的单价保存在 price 中。','Look up the price of one ticket for this group size and store it in price.'],
+        6:['单价乘以购票数量，返回整笔订单的总价。','Multiply the unit price by the number of tickets and return the order total.']
+      }
+    },
+    {
+      path:'pricing.py',
+      content:'def ticket_price(count):\n    if count >= 4:\n        return 20\n    return 25',
+      start:1,
+      zh:['刚好四张有优惠吗？','比较买三张和买四张时走的分支。','条件包含等号，四张就能享受每张 20 元的团体价。买三张时每张 25 元，总价 75 元。多买一张，总价只增加 5 元。'],
+      en:['Does four qualify?','Compare the paths for three and four tickets.','The comparison includes equality, so four tickets qualify for the group price of 20 each. Three tickets at 25 each cost 75. Adding a fourth ticket raises the total by just 5.'],
+      lines:{
+        1:['定义单价函数，输入是购票数量。','Define a function that takes the ticket count and returns a unit price.'],
+        2:['判断数量是否至少为 4。等号意味着买四张也能享受团体价。','Check whether the group has at least four people. Exactly four qualifies.'],
+        3:['返回团体单价 20 元，函数在这里结束。','Return the group rate of 20 per ticket and exit the function.'],
+        4:['只有前面的条件不成立才会走到这里，此时每张票 25 元。','Only smaller orders reach this line and pay 25 per ticket.']
+      }
+    }
+  ];
+  function create(){
+    const workspace=Repo.create({name:'Tickets',local:true,files:files.map(f=>f.path),documents:files,defaultPath:'main.py'});
+    workspace.sample=true;
+    return workspace;
+  }
+  function chapters(snapshot){
+    const steps=[];
+    for(const file of files){
+      const part=snapshot.parts.find(p=>p.path===file.path);
+      if(!part)continue;
+      const [title,goal,explanation]=tr(file.zh,file.en);
+      steps.push({title,goal,explanation,path:file.path,start:file.start,end:part.total});
+    }
+    return {steps,skipped:0};
+  }
+  function explain({parts}){
+    // Checked files may be reordered or reduced to a single excerpt. Resolve
+    // every citation against this snapshot rather than the original order.
+    if(parts.length===files.length){
+      const cite=(path,line)=>'[[F'+(parts.findIndex(p=>p.path===path)+1)+':L'+line+']]';
+      return [
+        tr('## 四张票为什么只要 80 元？','## Why do four tickets cost 80?'),
+        tr('原价每张 25 元。四张票刚好达到团体价门槛，**每张都只要 20 元**。','A standard ticket costs 25. Four tickets qualify for the group rate, so **every ticket costs 20**.'),
+        tr('### 跟着数字 4 走一遍','### Follow the number 4'),
+        tr('1. 入口把购票数量 4 传给 total。','1. The entry point passes 4 to total. ')+cite('main.py',3),
+        tr('2. total 暂停计算，先向定价模块查询单价。','2. The total function asks the pricing module for a unit price. ')+cite('checkout.py',5),
+        tr('3. 4 ≥ 4 成立，直接返回 20。下一行的 25 没有执行。','3. The condition 4 ≥ 4 holds. Returning 20 skips the line that would return 25. ')+cite('pricing.py','2-4'),
+        tr('4. 回到结账函数，算出 20 × 4 = 80，再由入口打印。','4. Back in checkout, 20 × 4 gives 80. The entry point prints it. ')+cite('checkout.py',6),
+        tr('> 点击行号查看原文。想看每一步的变量变化，可以打开「智能阅读」里的「跟随执行」。','> Click a line reference to see the source. Choose Guided reading and then Walkthrough to watch the variables change.')
+      ].join('\n\n');
+    }
+    return parts.map((part,index)=>{
+      const file=files.find(f=>f.path===part.path);
+      const notes=part.text.split('\n').flatMap((row,i)=>{
+        const line=part.start+i;
+        if(!row.trim())return [];
+        return ['[[F'+(index+1)+':L'+line+']] '+tr(...file.lines[line])];
+      });
+      return ['## '+part.path,...notes].join('\n\n');
+    }).join('\n\n');
+  }
+  return {create,chapters,explain};
+})();

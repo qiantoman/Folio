@@ -8,7 +8,7 @@ import {deflateRawSync} from 'node:zlib';
 
 const read=name=>readFileSync(new URL('../client/'+name,import.meta.url),'utf8');
 const source=['messages.js','icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','temml.min.js','notes.js','lesson.js','viewer.js','deck.js','skills.js','main.js'].map(read).join('\n');
-function renderer(){
+function renderer(search=''){
   const nodes=new Map(),uiEvents={},download=[];
   const get=id=>{
     if(!nodes.has(id))nodes.set(id,{value:'',innerHTML:'',dataset:{},append(){},classList:{toggle(){},add(){},remove(){}},
@@ -18,10 +18,10 @@ function renderer(){
   const doc={compatMode:'CSS1Compat',documentElement:{hasAttribute:()=>true,dataset:{}},querySelector:get,querySelectorAll:()=>[],
     addEventListener(type,fn){uiEvents[type]=fn;},createTextNode:s=>s,body:{appendChild(){}},
     createElement:()=>({click(){download.push(this.download);},remove(){}})};
-  const context=vm.createContext({document:doc,location:{protocol:'file:'},setTimeout:()=>0,clearTimeout(){},
+  const context=vm.createContext({document:doc,location:{protocol:'file:',search},URLSearchParams,setTimeout:()=>0,clearTimeout(){},
     AbortController,crypto:{randomUUID},File,Blob,URL,TextDecoder,DecompressionStream,console});
-  vm.runInContext(source,context);
-  return {get,run:s=>vm.runInContext(s,context),uiEvents,download,context};
+  const ready=vm.runInContext(source,context);
+  return {get,run:s=>vm.runInContext(s,context),uiEvents,download,context,ready};
 }
 test('Offline UI renders all three actions and reader examples, including export',async()=>{
   const {get,run,download}=renderer(),page=get('#content');
@@ -1115,4 +1115,67 @@ test('Local server stores only valid display preferences. Repainting an answer d
   const response=await fetch(run("location.origin")+'/auth/complete').then(res=>res.text());
   assert.match(response,/Sign-in complete/);
   assert.doesNotMatch(response,/\p{Script=Han}/u);
+});
+
+test('Both preview links open an offline reader, and only known demos are accepted',async()=>{
+  for(const [demo,action,ref] of [['lecture','slides','pageRef'],['project','explain','srcRef']]){
+    const {run,get,ready}=renderer('?demo='+demo+'&lang=en');
+    await ready;
+    assert.equal(run('page'),'reader');
+    assert.equal(run('result.action'),action);
+    assert(run('result.sample'));
+    assert.match(get('#content').innerHTML,new RegExp(ref));
+    assert.match(get('#content').innerHTML,/built-in answers/);
+  }
+  const {run,get,ready}=renderer('?demo=unknown');
+  await ready;
+  assert.equal(run('page'),'home');
+  for(const mode of ['github','file']){
+    await run("runEvent('mode','"+mode+"')");
+    for(const act of ['deck-example','project-example'])assert(get('#content').innerHTML.includes('data-act="'+act+'"'));
+  }
+});
+
+test('Tickets example never invokes a configured model or GitHub and preserves the user’s material',async t=>{
+  const {run,get,uiEvents,requests,upstream,sent}=await projectUI(t,project),page=get('#content');
+  await run("runEvent('project-example')");
+  assert(!run('repo.sample'));
+  await run("runEvent('repo-reset')");
+  await run("importFile(new File(['keep me'], 'notes.txt'))");
+  await run("runEvent('mode','github')");
+  uiEvents.input({target:{id:'github',value:'https://github.com/demo/input'}});
+  requests.length=0;upstream.length=0;
+  await run("runEvent('project-example')");
+  assert.match(page.innerHTML,/不.*消耗额度/);
+  await run("runEvent('execute','explain')");
+  assert.match(page.innerHTML,/未调用 AI/);
+  assert.match(run('outputText()'),/20 × 4 = 80/);
+  await run("runEvent('repo-jump','3:2:4')");
+  await run("runEvent('repo-lines')");
+  assert.match(run('outputText()'),/团体单价/);
+  assert.doesNotMatch(run('outputText()'),/main.py/);
+  await run("runEvent('back')");
+  await run("runEvent('other','route')");
+  assert.equal(run('result.guide.steps.length'),3);
+  await run("runEvent('study-next')");
+  assert.equal(run('repo.path'),'checkout.py');
+  await run("switchInterface('en')");
+  assert.equal(run('result.guide.index'),1);
+  assert.match(page.innerHTML,/What is still missing/);
+  await run("runEvent('study-mode','trace')");
+  assert.equal(run('result.guide.steps.length'),12);
+  await run("runEvent('study-step','11')");
+  assert.match(page.innerHTML,/80/);
+  assert.doesNotMatch(page.innerHTML,/data-act="study-simulate"/);
+  await run("runEvent('other','map')");
+  assert.equal(run('result.view'),'logic');
+  await run("runEvent('study-view','files')");
+  assert.equal(run('result.view'),'files');
+  await run("runEvent('own')");
+  assert.equal(run('address'),'https://github.com/demo/input');
+  await run("runEvent('mode','file')");
+  assert.equal(run('pickSource().source'),'keep me');
+  assert.deepEqual(requests.map(([path])=>path),['/api/preferences']);
+  assert.equal(sent.length,0);
+  assert.equal(upstream.length,0);
 });

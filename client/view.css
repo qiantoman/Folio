@@ -60,6 +60,8 @@ button.link,.link,.btnText,.textbtn:hover,.activeText,nav button:hover,.green{co
 button.link:hover{text-decoration:underline;text-underline-offset:3px}
 .import .sectionhead{margin:0 1px 18px}
 .importBtns,.row,.tiny,.right,.topright,.taskgroup{gap:9px}
+@media(min-width:681px){.importBtns{gap:16px}}
+@media(max-width:680px){.demoHint{display:none}}
 .bed{min-height:clamp(213px,29.6vh,277px);border-radius:13px;display:flex;flex-direction:column;justify-content:center;align-items:center;width:100%;background:var(--bed)}
 #zone{border:1.5px dashed var(--dashed);background-color:var(--bed);gap:0;position:relative;isolation:isolate}
 #zone:before{content:"";background:radial-gradient(#639b7a30 .9px,transparent 1.1px) center/16px 16px;mask-image:linear-gradient(90deg,#0008,#0000 40%,#0000 60%,#0008);position:absolute;inset:0;z-index:-1}

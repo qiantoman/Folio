@@ -17,7 +17,9 @@ const Follow=(()=>{
   function status(r){
     return (r.local||r.guide?.fallback?tr('本地推演','Local trace'):tr('AI 推演 · ','AI trace · ')+r.model)+tr(' · 未运行程序',' · Code not run');
   }
-  function note(g){
+  function note(r){
+    const g=r.guide;
+    if(r.workspace?.sample&&g.truncated)return tr('只推演了部分步骤。勾选全部文件并从入口重读，可查看完整示例。','Partial walkthrough. Select all three files and restart from the entry point for the full example.');
     const notes=[];
     if(g.fallback)notes.push(tr('模型未返回可定位的步骤，已切换到本地推演，未采用自定义场景。','The model returned no steps linked to code. Showing a local trace without your custom scenario.'));
     if(g.skipped)notes.push(tr('已略过 '+g.skipped+' 个无效步骤，调用过程可能不完整。','Skipped invalid steps: '+g.skipped+'. The walkthrough may be incomplete.'));
@@ -30,18 +32,18 @@ const Follow=(()=>{
       <div class="traceScope"><span class="cut" title="${esc(status(r))}">${esc(status(r))}</span>
         <button class="textbtn link" data-act="study-entry" title="${tr('按当前勾选在本机重新推演','Restart locally with the checked files')}">${icon('RotateCcw')}${anchor?tr('从入口开始','From entry'):tr('按勾选重读','Restart')}</button></div>
       ${anchor?`<div class="traceAnchor">${tr('选定位置 · ','Start · ')}${esc(anchor.path)}#L${anchor.line}</div>`:''}
-      <div class="traceForm">
+      ${r.workspace?.sample?'':`<div class="traceForm">
         <input id="traceScenario" maxlength="300" autocomplete="off" value="${esc(r.scenario??r.snapshot.scenario??'')}"
           aria-label="${tr('自定义 AI 推演场景','Custom scenario for AI')}" placeholder="${tr('可选场景，例如输入 7 会怎样？','What if the input is 7?')}">
         <button class="secondary" data-act="study-simulate" title="${tr('把当前勾选的源码和场景发送给所选模型','Send checked code and this scenario to the selected model')}">${icon('Sparkles')}${tr('用 AI 推演','Trace with AI')}</button>
-      </div>
+      </div>`}
     </div>`;
   }
   function stoppedAtBranch({local,guide:g}){
     return local&&g?.truncated&&g.index===g.steps.length-1&&g.steps[g.index].kind==='branch';
   }
   function branchOptions(r){
-    if(!stoppedAtBranch(r))return '';
+    if(r.workspace?.sample||!stoppedAtBranch(r))return '';
     return `<div class="traceBranches"><span>${tr('填入 AI 场景','Set scenario')}</span>
       <button data-act="study-assume" data-id="yes">${tr('假设条件成立','Assume true')}</button>
       <button data-act="study-assume" data-id="no">${tr('假设条件不成立','Assume false')}</button></div>`;
@@ -78,7 +80,7 @@ const Follow=(()=>{
       <div class="routeMessage"><h2>${tr('暂时无法推演','Walkthrough unavailable')}</h2><p>${esc(system(r.error))}</p>
       ${r.local?'':'<button class="secondary" data-act="study-local">'+tr('返回本地推演','Use local walkthrough')+'</button>'}</div></div>`;
     const g=r.guide,{steps,index}=g,s=steps[index],last=index===steps.length-1;
-    const message=note(g);
+    const message=note(r);
     return `${header}
       ${Repo.coverage(r.snapshot,'trace',r.local)}
       <div class="guideScroll traceScroll">
@@ -107,7 +109,7 @@ const Follow=(()=>{
   }
   function output(r,locationOf){
     const g=r.guide;
-    return ['# '+r.title+tr(' · 跟随执行',' · Walkthrough'),status(r),note(g),g.input&&tr('输入与假设 · ','Input and assumptions · ')+g.input,
+    return ['# '+r.title+tr(' · 跟随执行',' · Walkthrough'),status(r),note(r),g.input&&tr('输入与假设 · ','Input and assumptions · ')+g.input,
       ...g.steps.map((s,i)=>['## '+(i+1)+' · '+kind(s.kind)+' · '+s.title,locationOf(s),s.explanation,
         s.stack.length?tr('调用栈 · ','Call stack · ')+s.stack.join(' → '):'',
         ...s.changes.map(c=>c.name+' · '+c.before+' → '+c.after)].filter(Boolean).join('\n\n'))

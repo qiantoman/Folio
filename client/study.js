@@ -79,6 +79,7 @@ const Study=(()=>{
     return chapter&&Repo.locate(r.workspace,chapter.path,chapter.start,chapter.end);
   }
   function chapters(r){
+    if(r.workspace.sample)return ProjectLesson.chapters(r.snapshot);
     const parsed=r.local?null:folioReading.parse(r.turns[0]?.answer||'',r.snapshot);
     if(parsed?.steps.length)return parsed;
     return {...folioReading.fallback(r.snapshot,selectedGraph(r.snapshot)),fallback:true,skipped:0};
@@ -139,13 +140,13 @@ const Study=(()=>{
     // Re-plan with the real provider only when the user requests a simulation.
     const provider=trace&&(options||!resume||cached.local)?'local':prefs.provider;
     const task=Repo.plan(w,action,provider,options??(resume?last:{}));
-    if(!options&&cached&&cached.source===task.source&&cached.language===prefs.language&&(trace||!cached.local||!current())){
+    if(!options&&cached&&cached.source===task.source&&cached.language===prefs.language&&(w.sample||trace||!cached.local||!current())){
       result=context.parent?.guide===cached.guide?context.parent:
         {...cached,parent:context.parent,fromHistory:context.fromHistory};
       cache.set(w,result);
       point(result);viewResult();return;
     }
-    if(!trace&&current())return execute('route',{...task,repeat:previous?.action==='trace'});
+    if(!trace&&!w.sample&&current())return execute('route',{...task,repeat:previous?.action==='trace'});
     result={...context,source:task.source,snapshot:task.snapshot,local:true,model:trace?tr('本地推演','Local walkthrough'):tr('本地路线','Local guide')};
     if(trace&&previous?.action==='trace')result.scenario=previous.scenario??previous.snapshot.scenario;
     viewResult();
@@ -155,7 +156,8 @@ const Study=(()=>{
       r.fromHistory?tr('返回历史记录','Back to history'):tr('返回工作台','Back to workspace');
     return `<div class="sectionhead">
       <button class="textbtn" data-act="back" ${running?'disabled':''}>${icon('ArrowLeft')}${back}</button>
-      <div class="taskgroup">${tabs(githubActions,r.action==='trace'?'route':r.action,'other',running)}${langPicker(running)}</div>
+      <div class="taskgroup">${tabs(githubActions,r.action==='trace'?'route':r.action,'other',running)}${r.workspace?.sample?
+        `<button class="textbtn link" data-act="own">${tr('退出示例','Exit sample')}</button>`:langPicker(running)}</div>
     </div>`;
   }
   function locationButton(s){
@@ -171,7 +173,7 @@ const Study=(()=>{
   function guideHeader(r){
     const trace=r.action==='trace',label=trace?tr('执行步骤','walkthrough'):tr('阅读路线','reading guide');
     const tools=r.guide?btn('copy','Copy',tr('复制','Copy ')+label)+btn('download','Download',tr('导出','Export ')+label):'';
-    const retry=trace||!r.guide?'':r.local?'<button data-act="study-retry" class="textbtn link">'+tr('用 AI 生成','Use AI')+'</button>':
+    const retry=trace||!r.guide||r.workspace.sample?'':r.local?'<button data-act="study-retry" class="textbtn link">'+tr('用 AI 生成','Use AI')+'</button>':
       btn('study-retry','RotateCw',tr('用当前勾选重新生成路线','Regenerate the guide from the current selection'));
     return `<div class="subhead readingModes">${tabs(guideActions(),r.action,'study-mode')}
       <div class="right">${tools}${retry}</div></div>`;
@@ -187,7 +189,8 @@ const Study=(()=>{
       <button class="primary" data-act="study-retry">${tr('重试','Retry')}</button></div></div>`;
     const {steps,index,done,skipped,fallback}=r.guide,s=steps[index];
     const all=done.size===steps.length,last=index===steps.length-1;
-    const note=r.local?tr('本地路线根据勾选的源码生成，未调用模型。','Generated on this device from the selected files. No model used.'):
+    const note=r.workspace.sample?tr('这是预制阅读路线，未调用 AI。切换到「跟随执行」可查看变量变化。','Built-in chapters. No AI used. Choose Walkthrough to follow the variables.'):
+      r.local?tr('本地路线根据勾选的源码生成，未调用模型。','Generated on this device from the selected files. No model used.'):
       fallback?tr('模型未返回可定位的章节，已改用本机源码结构生成路线。','The model returned no chapters linked to code. Showing a local guide instead.'):
       r.model+(skipped?tr(' · 已略过 '+skipped+' 个重复或无法定位的章节。',' · Duplicate or unlinked chapters skipped: '+skipped):'');
     const currentLabel=all?tr('全部读完','Done'):last?(done.has(index)?tr('继续未读','Resume'):done.size===steps.length-1?tr('完成阅读','Finish'):tr('完成并继续','Done & next')):tr('完成并继续','Done & next');
@@ -239,6 +242,7 @@ const Study=(()=>{
     }
     const trace=r.action==='trace';
     if(!trace&&r.action!=='route')return;
+    if(w.sample&&['study-assume','study-simulate','study-retry'].includes(act))return;
     if(act==='study-mode'&&['route','trace'].includes(id))return id===r.action?undefined:start(w,id);
     if(trace&&act==='study-assume')return Follow.assume(r,id);
     if(trace&&act==='study-entry')return start(w,'trace',{});

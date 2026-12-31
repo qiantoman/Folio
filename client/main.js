@@ -176,7 +176,7 @@ async function switchInterface(value){
     if(search){$('#search').value=search;filterHistory(search);}
     return;
   }
-  if(result.sample){
+  if(result.sample&&!result.workspace){
     const r=result;
     if(r.slideView){
       const sample=selectedFile?.sample&&selectedFile.deck?selectedFile:Deck.sample();
@@ -246,6 +246,15 @@ function inputArea(){
     <span class="dropMain">${tr('拖入文件，或','Drop a file or ')}<span class="link">${tr('点击选择文件','choose a file')}</span></span>
     <span class="dropSub">${preview?tr('离线预览支持 PPTX、DOCX、TXT 和代码文件','Offline preview supports PPTX, DOCX, TXT and code'):tr('支持 PPTX、PDF、DOCX、Markdown、TXT 和代码文件','PPTX, PDF, DOCX, Markdown, TXT and code')}</span></button>`;
 }
+function sampleActions(doc){
+  if(doc?.sample)return mode==='github'?'':`<button class="textbtn" data-act="remove">${tr('退出示例','Exit sample')}</button>`;
+  if(mode==='github'&&doc)return '';
+  const button=(act,text)=>`<button class="textbtn link" data-act="${act}" ${busy?'disabled':''}>${icon('CirclePlay')}${text}</button>`;
+  const slides=button('deck-example',tr('试试课件','Try slides'));
+  if(doc||repo)return slides;
+  return '<span class="muted demoHint">'+tr('免登录体验','No sign-in needed')+'</span>'+
+    slides+button('project-example',tr('试试项目','Try code'));
+}
 function home(){
   page='home';paintHeader();
   const doc=pickSource(),sample=doc?.sample;
@@ -257,8 +266,7 @@ function home(){
     </div>
     <section class="surface import" aria-label="${tr('导入资料','Add material')}">
       <div class="sectionhead">${tabs(modes,mode,'mode',!!busy)}
-       <div class="importBtns">${mode==='github'?'':sample?`<button class="textbtn" data-act="remove">${tr('退出示例','Exit sample')}</button>`:
-       `<button class="textbtn" data-act="deck-example" ${busy?'disabled':''}>${icon('CirclePlay')}${tr('试试课件','Try slides')}</button>`}</div>
+       <div class="importBtns">${sampleActions(doc)}</div>
       </div>
       ${inputArea()}
       <div id="hint" role="alert" class="hint" ${hint?'':'hidden'}>${esc(Messages.local(hint))}</div>
@@ -268,7 +276,7 @@ function home(){
       <button class="surface tile" data-act="execute" data-id="${id}" ${busy?'disabled':''}>${badge(id)}
       <span><strong>${title}</strong><small>${sub}</small></span>${icon('ArrowUpRight')}</button>`).join('')}</section>
     ${Skills.buttons(!!busy)}
-    ${notice()}
+    ${sample?'':notice()}
     <div class="safe">${icon('ShieldCheck')}${sample?tr('示例内容已预置，不会调用模型或消耗额度。','Sample answers are built in. No model usage.'):preview?tr('离线预览 · 预制示例无需登录，使用自己的模型请启动网页版。','Offline preview · Start the local web version to use your own model.'):mode==='github'?tr('勾选源码用于讲解和智能阅读。项目地图仅在本机生成。','Select files to explain or explore. Project maps are created locally.'):tr('原文在本机解析，点击操作后才会发送给所选模型。','Files stay on this device until you run an action.')}</div>
   </div>`;
   if(doc?.deck&&!busy)SlideViewer.mount($('#deckHomePage'),doc.deck);
@@ -323,6 +331,10 @@ function viewResult(){
   page='reader';paintHeader();
   const r=result,desc=labelFor(r),running=!!controller;
   if(r.workspace&&['route','map','trace'].includes(r.action))return Study.render(r,running);
+  if(r.workspace?.sample){
+    r.model=tr('示例','Sample');r.language=tr(languages[0],'English');
+    r.turns=[{question:'',answer:ProjectLesson.explain(r.snapshot)}];
+  }
   const photo=r.kind==='photo',deck=Deck.restore(r);
   const tab=r.action==='slides'&&r.study!=='summary'?'':r.action;
   const content=r.turns.map((t,i)=>(t.question?'<p class="bubble">'+esc(t.question)+'</p>':'')+
@@ -347,7 +359,7 @@ function viewResult(){
          ${!running&&!r.sample&&!archived(r)?btn('retry','RotateCw',tr('重新生成','Regenerate')):''}</div>
       </div>
       ${deck?Deck.options(r.action==='slides'?r.study:'',running):''}
-      ${r.snapshot?Repo.coverage(r.snapshot,r.action):''}
+      ${r.snapshot?Repo.coverage(r.snapshot,r.action,!!r.sample):''}
       ${r.sample?`<div class="note">${tr('这是预制示例，未调用 AI。切换上方按钮可查看其他效果。','This sample uses built-in answers. Try another action above.')}</div>`:''}
       <div class="result" id="answer" tabindex="0" aria-live="polite">${content}
        ${r.pending?'<p class="bubble">'+esc(r.pending)+'</p>':''}
@@ -413,6 +425,13 @@ async function execute(action,doc=pickSource(),question=''){
     return;
   }
   if(doc.source.length>limit){showError(tr('当前资料有 '+fmt(doc.source.length)+' 字，请选取 60,000 字以内的原文。','Select up to 60,000 characters. Current length is '+fmt(doc.source.length)+'.'));return;}
+  if(doc.workspace?.sample){
+    if(action!=='explain'||question)return;
+    const previous=page==='reader'&&result?.workspace===doc.workspace?result:null;
+    const parent=previous?.action==='explain'&&(doc.scope==='project'||previous.snapshot.mode!=='project')?previous.parent:previous;
+    result={...asDocument(doc),workspace:doc.workspace,snapshot:doc.snapshot,sample:true,action,parent};
+    viewResult();return;
+  }
   if(doc.sample){
     const answer=doc.study==='visual'&&action==='slides'?Lesson.visual(doc.focusPage):
       Deck.restore(doc)?Deck.samples[action==='slides'?doc.study||'summary':action]:sampleAnswer(action);
@@ -765,12 +784,18 @@ async function runEvent(act,id,shift=false){
   switch(act){
     case 'home':cancelImport();home();break;
     case 'back':if(result.parent){result=result.parent;if(result.guide)Study.point(result);viewResult();break;}if(result.fromHistory)return runEvent('history');home();break;
-    case 'own':exitSample();mode='file';home();break;
+    case 'own':
+      if(result?.workspace?.sample){repo=null;mode='github';}
+      else{exitSample();mode='file';}
+      home();break;
     case 'theme':await preference({theme:prefs.theme==='dark'?'light':'dark'});paintHeader();break;
     case 'models':pendingAction='';openModels();break;
     case 'mode':
       if(busy||!modes.some(([value])=>value===id))return;
       mode=id;home();if(mode==='github')$('#github')?.focus();break;
+    case 'project-example':
+      if(!busy&&!repo){repo=ProjectLesson.create();mode='github';home();}
+      break;
     case 'example':
       if(panel)dismiss();
       if(!selectedFile?.sample)previousFile=selectedFile;
@@ -954,7 +979,20 @@ async function boot(){
     if(!preview){
       const data=await api('init');Skills.init(data.skills);prefs=data.prefs;auth=data.auth;recent=data.recent;network=data.network;
     }
+    const params=preview&&location.search?new URLSearchParams(location.search):null;
+    if(params?.get('lang')==='en')prefs.uiLanguage='en';
     localize();home();
+    const demo=params?.get('demo');
+    if(demo==='lecture'||demo==='project'){
+      // Standalone previews can include a final, synchronous home() call.
+      const openDemo=async()=>{
+        const project=demo==='project';
+        await runEvent(project?'project-example':'deck-example');
+        await execute(project?'explain':'slides');
+      };
+      if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',()=>openDemo().catch(e=>showError(e.message)),{once:true});
+      else await openDemo();
+    }
   }catch(e){
     root.innerHTML=`<section class="shell"><div class="empty surface"><h2>${tr('工作台尚未连接','Workspace disconnected')}</h2><p class="muted">${esc(Messages.local(e.message))}</p></div></section>`;
   }

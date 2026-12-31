@@ -261,6 +261,7 @@ const Repo=(()=>{
         '<button class="primary" data-act="repo-lines"'+off+'>'+message+'</button></div></div></section>';
   }
   function title(w){
+    if(w.sample)return '<div class="repoTitle">'+icon('Git')+'<span class="cut">'+tr('团体票 · 示例','Tickets · Sample')+'</span></div>';
     if(w.local)return '<div class="repoTitle">'+icon('FolderOpen')+'<span class="cut" title="'+esc(w.title)+'">'+esc(w.title)+'</span><small class="muted">'+tr('本地 ZIP','Local ZIP')+'</small></div>';
     return '<div class="repoTitle">'+icon('Git')+
       '<button class="repoUrl cut" data-act="repo-open" title="'+tr('在浏览器中打开 ','Open in browser: ')+esc(w.url)+'">'+esc(w.title)+' '+icon('ExternalLink')+'</button>'+
@@ -290,7 +291,7 @@ const Repo=(()=>{
       '<div class="repoHead">'+title(w)+
         '<div class="row">'+(!reader||w.first?followButton(w,running||w.loading?'disabled':''):'')+
         (reader?'<button class="textbtn link" data-act="repo-project" '+off+'>'+tr('按勾选讲解','Explain files')+'</button>':
-          '<button class="textbtn" data-act="repo-reset">'+tr('更换仓库','Change repo')+'</button>')+'</div></div>'+
+          '<button class="textbtn" data-act="repo-reset">'+(w.sample?tr('退出示例','Exit sample'):tr('更换仓库','Change repo'))+'</button>')+'</div></div>'+
       '<div class="repoLayout'+hidden+'">'+(w.tree?directory(w):'')+
         fileBox(w,running,reader)+'</div>'+
       '<div class="repoStrip"><span class="cut" title="'+tr('勾选文件用于讲解和智能阅读，点击文件名可预览','Check files to include them. Click a filename to preview.')+'">'+
