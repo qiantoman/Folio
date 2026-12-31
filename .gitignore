@@ -10,3 +10,16 @@ dist/
 *.zip
 *.app
 *.dmg
+
+# Local-only data and signing material
+skills.json
+metrics.json
+.env.*
+!.env.example
+*.p12
+*.pfx
+*.p8
+*.key
+*.mobileprovision
+*.provisionprofile
+*.bundle
