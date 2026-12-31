@@ -12,6 +12,8 @@ const languages=['简体中文','English','繁體中文','日本語','Español',
 const languageName=lang=>globalThis.FolioEnglish?
   (['Simplified Chinese','English','Traditional Chinese','Japanese','Spanish','French','German','Korean'][languages.indexOf(lang)]||lang):lang;
 const limit=60000;
+const textExtensions='txt md mdx rst log csv tsv json xml yml yaml py js jsx tsx ts mjs html css cs vue c cc h hpp cpp swift sql rs go sh java lua rb kt tex s asm toml makefile r pl jl php'.split(' ');
+$('#picker').accept=['text/*','.docx','.pptx','.pdf','.zip',...textExtensions.map(ext=>'.'+ext)].join(',');
 let actions,githubActions,modes,fileActions,customAction,allActions;
 function actionLabels(){
   actions=[
@@ -24,7 +26,7 @@ function actionLabels(){
     ['route','NotebookText',tr('智能阅读','Guided reading'),tr('分章阅读或跟随执行','Read in chapters or step through')],
     ['map','Network',tr('项目地图','Project map'),tr('切换文件与逻辑视图','Explore files and dependencies')]
   ];
-  modes=[['file','FileText',tr('文件','File')],['photo','Image',tr('照片','Photo')],['github','Git','GitHub'],['text','Type',tr('文本','Text')]];
+  modes=[['file','FileText',tr('文件','File')],['github','Git','GitHub']];
   fileActions=[actions[0],Deck.action,actions[2]];
   customAction=['custom','Sparkles',tr('自定义 Skill','Custom skill')];
   allActions=[...actions,...githubActions,Deck.action,customAction,['trace','CirclePlay',tr('跟随执行','Walkthrough')]];
@@ -66,8 +68,8 @@ if(!preview){
 }
 const headers={'Content-Type':'application/json','X-Folio-Session':session};
 let prefs={uiLanguage:'zh-CN',fontSize:17,fontWeight:500,language:languages[0],theme:'light',history:true,provider:'chatgpt',model:''};
-let auth={accounts:[]},recent=[],page='home',mode='file',typed='',address='',panel='',result=null;
-let selectedFile=null,selectedPhoto=null,previousPhoto=null,repo=null,busy='',hint='',toastTimer,importRev=0,controller=null,job='',catalog=[],refreshSeq=0;
+let auth={accounts:[]},recent=[],page='home',mode='file',address='',panel='',result=null;
+let selectedFile=null,repo=null,busy='',hint='',toastTimer,importRev=0,controller=null,job='',catalog=[],refreshSeq=0;
 let pendingAction='',provider='',whichModel='',connectMessage='',loading=false,watcher=null;
 let network=null;
 const account=()=>auth.accounts.find(x=>x.id===auth.active);
@@ -196,12 +198,7 @@ function paintHeader(){
   $('#homeNav').classList.toggle('active',page!=='history');
   $('#model').innerHTML=`<span class="light ${current()?'on':''}"></span><span>${esc(current() || (preview?tr('离线预览','Offline preview'):tr('连接模型','Connect model')))}</span>${icon('ChevronDown')}`;
 }
-function pickSource(){
-  if(mode==='file')return selectedFile;
-  if(mode==='photo')return selectedPhoto;
-  if(mode==='github')return repo;
-  return typed.trim()?{kind:'text',title:typed.trim().split(/\r?\n/)[0].slice(0,36),source:typed}:null;
-}
+function pickSource(){return mode==='github'?repo:selectedFile;}
 function showError(message){
   if(panel==='models'){connectMessage=message;modelPanel();return;}
   if(page==='home'){
@@ -209,29 +206,16 @@ function showError(message){
   }
   toast(message);
 }
+// Legacy photos and text remain readable without offering a way to import or resend them.
+const archived=doc=>doc?.kind==='photo'||doc?.kind==='text';
 function photoButton(doc){
+  if(!/^data:image\/(?:png|jpeg|webp);base64,/.test(doc.source))return '';
   return `<button class="photoFrame" data-act="expand-photo" aria-label="${tr('放大查看照片','Enlarge photo')}">
     <img src="${esc(doc.source)}" alt="${esc(doc.title)}">
     <span>${icon('Maximize2')} ${tr('查看大图','Enlarge')}</span></button>`;
 }
-function previewPhoto(doc){
-  return `<div class="sourceArea">
-    <div class="previewtop">
-      <div class="row shrink">${icon('Image')}<div class="name cut" title="${esc(doc.title)}">${esc(doc.title)}</div>
-       ${doc.sample?`<span class="pill">${tr('示例截图','Sample image')}</span>`:''}</div>
-      <div class="right"><button class="textbtn" data-act="pick-photo">${tr('更换照片','Replace photo')}</button>${btn('remove','X',tr('移除照片','Remove photo'))}</div>
-    </div>
-    ${photoButton(doc)}
-    <div class="photoMeta">
-      <span>${doc.width} × ${doc.height} px</span>
-      ${doc.sample?tr('示例不消耗额度','No model usage'):preview?tr('仅在本机预览','Local preview'):prefs.history?
-        `<label><input type="checkbox" id="keepPhoto" ${doc.keepPhoto?'checked':''}>${tr('在本机历史中保留照片和回答','Save the photo and answer in local history')}</label>`:tr('本机历史已关闭','Local history is off')}
-    </div>
-  </div>`;
-}
 function previewSource(doc){
   if(doc.deck)return Deck.previewBox(doc);
-  if(doc.kind==='photo')return previewPhoto(doc);
   if(doc.kind==='github')return Repo.workspace(doc);
   return `<div class="sourceArea">
     <div class="previewtop">
@@ -244,14 +228,8 @@ function previewSource(doc){
 }
 function inputArea(){
   if(busy)return `<div class="bed">${spin()}<p class="desc">${esc(busy)}</p><button class="textbtn" data-act="cancel-import">${tr('取消','Cancel')}</button></div>`;
-  if(mode==='text')return `<div class="typed bed">
-    <textarea id="typed" spellcheck="false" placeholder="${tr('在这里输入或粘贴一段文字…','Type or paste text here…')}" aria-label="${tr('输入文本','Enter text')}">${esc(typed)}</textarea>
-    <div class="sectionhead"><span class="muted" id="count">${fmt(typed.length)} / 60,000 ${tr('字','characters')}</span>${clipTools("typed")}<button class="textbtn" data-act="clear-text">${tr('清空','Clear')}</button></div></div>`;
   const doc=pickSource();
   if(doc)return previewSource(doc);
-  if(mode==='photo')return `<button id="zone" class="bed" data-act="pick-photo">${$('#pictures').innerHTML}
-    <span class="dropMain">${tr('拖入照片，或','Drop a photo or ')}<span class="link">${tr('点击选择照片','choose a photo')}</span></span>
-    <span class="dropSub">${tr('JPG、PNG、WebP · 支持 ⌘V 粘贴截图 · 单张不超过 20 MB','JPG, PNG or WebP · Paste with ⌘V · Up to 20 MB')}</span></button>`;
   if(mode==='github')return `<div class="bed"><div class="gform">
     <span class="centerIcon">${icon('Git')}</span>
     <div class="row"><input id="github" aria-label="${tr('GitHub 仓库地址','GitHub repository URL')}" placeholder="https://github.com/owner/repo" autocomplete="off" spellcheck="false" value="${esc(address)}">
@@ -267,7 +245,7 @@ function inputArea(){
 function home(){
   page='home';paintHeader();
   const doc=pickSource(),sample=doc?.sample;
-  const tools=mode==='github'?githubActions:mode==='file'&&(!doc||doc.deck)?fileActions:actions;
+  const tools=mode==='github'?githubActions:(!doc||doc.deck)?fileActions:actions;
   const browsing=mode==='github'&&repo&&!busy;
   root.innerHTML=`<div class="shell${browsing?' repoHome':''}">
     <div class="intro"><h1>${mode==='github'?tr('今天想读哪个项目？','Which project are you exploring?'):tr('今天想读点什么？','What are you reading?')}</h1>
@@ -276,7 +254,7 @@ function home(){
     <section class="surface import" aria-label="${tr('导入资料','Add material')}">
       <div class="sectionhead">${tabs(modes,mode,'mode',!!busy)}
        <div class="importBtns">${mode==='github'?'':sample?`<button class="textbtn" data-act="remove">${tr('退出示例','Exit sample')}</button>`:
-       `<button class="textbtn" data-act="${mode==='file'?'deck-example':'example'}" ${busy?'disabled':''}>${icon('CirclePlay')}${mode==='file'?tr('试试课件','Try slides'):tr('试试示例','Try a sample')}</button>`}</div>
+       `<button class="textbtn" data-act="deck-example" ${busy?'disabled':''}>${icon('CirclePlay')}${tr('试试课件','Try slides')}</button>`}</div>
       </div>
       ${inputArea()}
       <div id="hint" role="alert" class="hint" ${hint?'':'hidden'}>${esc(Messages.local(hint))}</div>
@@ -287,7 +265,7 @@ function home(){
       <span><strong>${title}</strong><small>${sub}</small></span>${icon('ArrowUpRight')}</button>`).join('')}</section>
     ${Skills.buttons(!!busy)}
     ${notice()}
-    <div class="safe">${icon('ShieldCheck')}${sample?tr('示例内容已预置，不会调用模型或消耗额度。','Sample answers are built in. No model usage.'):preview?tr('离线预览 · 预制示例无需登录，使用自己的模型请启动网页版。','Offline preview · Start the local web version to use your own model.'):mode==='github'?tr('勾选源码用于讲解和智能阅读。项目地图仅在本机生成。','Select files to explain or explore. Project maps are created locally.'):mode==='photo'?tr('照片在本机预处理。使用讲解、总结或翻译时，需选择支持图片的模型。','Photos are prepared locally. Choose a model that can read images.'):tr('原文在本机解析，点击操作后才会发送给所选模型。','Files stay on this device until you run an action.')}</div>
+    <div class="safe">${icon('ShieldCheck')}${sample?tr('示例内容已预置，不会调用模型或消耗额度。','Sample answers are built in. No model usage.'):preview?tr('离线预览 · 预制示例无需登录，使用自己的模型请启动网页版。','Offline preview · Start the local web version to use your own model.'):mode==='github'?tr('勾选源码用于讲解和智能阅读。项目地图仅在本机生成。','Select files to explain or explore. Project maps are created locally.'):tr('原文在本机解析，点击操作后才会发送给所选模型。','Files stay on this device until you run an action.')}</div>
   </div>`;
   if(doc?.deck&&!busy)SlideViewer.mount($('#deckHomePage'),doc.deck);
   if(browsing)Repo.reveal(repo);
@@ -348,23 +326,21 @@ function viewResult(){
   root.innerHTML=`<div class="reader${r.workspace?' repoReader':''}">
     ${r.kind==='github'?Study.head(r,running):`<div class="sectionhead">
       <button class="textbtn" data-act="back" ${running?'disabled':''}>${icon('ArrowLeft')}${r.parent?tr('返回原讲解','Back to explanation'):r.fromHistory?tr('返回历史记录','Back to history'):tr('返回工作台','Back to workspace')}</button>
-      <div class="taskgroup">${tabs(deck?fileActions:actions,tab,'other',running)}
-       ${r.sample?`<span class="pill">${tr('预制示例','Sample')}</span>`:langPicker(running)}</div>
+      ${archived(r)?`<span class="pill">${tr('旧版记录 · 只读','Archived session · Read only')}</span>`:
+        `<div class="taskgroup">${tabs(deck?fileActions:actions,tab,'other',running)}
+        ${r.sample?`<span class="pill">${tr('预制示例','Sample')}</span>`:langPicker(running)}</div>`}
     </div>`}
     <div class="panes"><section class="surface pane${r.workspace?' repoPane':''}">
-      ${r.workspace?Repo.workspace(r.workspace,true,running):`<div class="subhead"><div class="row shrink">${icon(sourceIcon(r.kind))}<h2 class="cut" title="${esc(r.title)}">${esc(r.title)}</h2></div>${photo?btn('expand-photo','Maximize2',tr('放大照片','Enlarge photo')):btn('copy-source','Copy',tr('复制原文','Copy source'))}</div>
-      ${deck?Deck.reader(deck):photo?`${photoButton(r)}
-        <div class="row between panefooter"><span class="muted">${r.sample?tr('示例截图','Sample image'):r.id?tr('已保存在本机历史','Saved to local history'):tr('当前照片','Current photo')}</span>
-        <button class="textbtn" data-act="pick-photo" ${running?'disabled':''}>${icon('Image')}${tr('更换照片','Replace photo')}</button></div>`:
+      ${r.workspace?Repo.workspace(r.workspace,true,running):`<div class="subhead"><div class="row shrink">${icon(sourceIcon(r.kind))}<h2 class="cut" title="${esc(r.title)}">${esc(r.title)}</h2></div>${photo?'':btn('copy-source','Copy',tr('复制原文','Copy source'))}</div>
+      ${deck?Deck.reader(deck):photo?photoButton(r):
         `<div class="sourceBody" tabindex="0">${esc(r.source)}</div>
-        <div class="row between panefooter"><span class="muted">${tr('原文','Source')} · ${fmt(r.source.length)} ${tr('字','characters')}</span>
-        <button data-act="edit" class="textbtn" ${running?'disabled':''}>${icon('PenLine')}${tr('作为文本编辑','Edit as text')}</button></div>`}`}
+        <div class="row panefooter"><span class="muted">${tr('原文','Source')} · ${fmt(r.source.length)} ${tr('字','characters')}</span></div>`}`}
     </section>
     <section class="surface pane">
       <div class="subhead"><div class="row shrink">${badge(r.action)}<h2 class="cut" title="${esc(desc)}">${esc(desc)}</h2>
          <span class="tiny cut" title="${esc(r.model)}">${esc(languageName(r.language))} · ${esc(r.model)}</span></div>
          <div class="right">${r.turns.length?btn('copy','Copy',tr('复制结果','Copy answer'))+btn('download','Download',tr('导出 Markdown','Export Markdown')):''}
-         ${!running&&!r.sample?btn('retry','RotateCw',tr('重新生成','Regenerate')):''}</div>
+         ${!running&&!r.sample&&!archived(r)?btn('retry','RotateCw',tr('重新生成','Regenerate')):''}</div>
       </div>
       ${deck?Deck.options(r.action==='slides'?r.study:'',running):''}
       ${r.snapshot?Repo.coverage(r.snapshot,r.action):''}
@@ -378,19 +354,18 @@ function viewResult(){
          <button class="secondary" data-act="retry">${icon('RotateCw')}${tr('重试','Retry')}</button>
          <button class="secondary" data-act="models">${tr('模型设置','Model settings')}</button></div></div>`:''}
       </div>
-      ${running?`<div class="row between panefooter"><span class="muted">${tr('正在生成，完成后可导出','Generating… Export when finished.')}</span><button class="secondary" data-act="stop">${icon('Square')}${tr('停止生成','Stop')}</button></div>`:
+      ${archived(r)?'':running?`<div class="row between panefooter"><span class="muted">${tr('正在生成，完成后可导出','Generating… Export when finished.')}</span><button class="secondary" data-act="stop">${icon('Square')}${tr('停止生成','Stop')}</button></div>`:
        r.sample?`<div class="row between panefooter"><span class="muted">${tr('示例不会写入历史记录','Samples are not saved')}</span><button data-act="own" class="primary">${tr('使用自己的资料','Use my own material')}</button></div>`:
        r.turns.length?`<div class="ask panefooter"><input id="ask" aria-label="${tr('追问','Follow-up')}" placeholder="${r.snapshot?tr('针对本次讲解范围追问…','Ask about this code…'):tr('针对这份资料继续追问…','Ask a follow-up…')}" maxlength="2400" value="${esc(r.pending||'')}">${deck?.view?`<label class="askSlide"><input type="checkbox" id="askSlide"><span id="askSlideLabel">${tr('附第 '+deck.current+' 页图','Attach page '+deck.current)}</span></label>`:''}<button data-act="ask" aria-label="${tr('发送追问','Send follow-up')}" class="primary">${icon('ArrowUp')}</button></div>`:
        `<div class="panefooter row between"><span class="muted">${tr('原文已保留','Source retained')}</span><button class="textbtn" data-act="home">${tr('回到工作台','Back to workspace')}</button></div>`}
     </section></div>
-    ${r.sample?'':notice()}
+    ${r.sample||archived(r)?'':notice()}
   </div>`;
   if(deck)SlideViewer.mount($('#deckReaderPage'),deck);
   if(r.workspace)Repo.reveal(r.workspace);
   if(r.turns.length>1||r.pending)$('#answer').scrollTop=$('#answer').scrollHeight;
 }
-function asDocument(r){return {title:r.title,kind:r.kind,source:r.source,sample:r.sample,
-  keepPhoto:r.kind==='photo'&&!!(r.keepPhoto||r.id)};}
+function asDocument(r){return {title:r.title,kind:r.kind,source:r.source,sample:r.sample};}
 function settingsFor(action,doc){
   if(action==='custom')return {skill:doc.skill};
   if(action==='slides')return {study:doc.study||'summary'};
@@ -414,7 +389,7 @@ async function runCustom(skill){
   return execute('custom',{...task,skill:{...skill}});
 }
 async function execute(action,doc=pickSource(),question=''){
-  if(controller||busy)return;
+  if(controller||busy||archived(doc))return;
   if(doc?.kind==='github'&&doc.docs){
     if(doc.loading){toast(tr('请等待文件载入。','Wait for the file to load.'));return;}
     if(['map','route','trace'].includes(action))return Study.start(doc,action);
@@ -429,12 +404,11 @@ async function execute(action,doc=pickSource(),question=''){
       if(repo&&page==='home'&&mode==='github'&&(repo.included.size||action==='map'))return execute(action);
       return;
     }
-    if(mode==='photo'){$('#photo-picker').click();toast(tr('选好照片后即可使用快捷操作。','Choose a photo, then pick an action.'));}
-    else if(mode==='file'){$('#picker').click();toast(action==='slides'?tr('请选择 PPTX 或导出的 PDF 课件。','Choose a PPTX or PDF slide deck.'):tr('选好文件后即可使用快捷操作。','Choose a file, then pick an action.'));}
-    else {$(mode==='text'?'#typed':'#github')?.focus();showError(mode==='text'?tr('请先输入一段文字。','Enter some text first.'):tr('请先粘贴一个 GitHub 仓库地址。','Paste a GitHub repository URL first.'));}
+    if(mode==='file'){$('#picker').click();toast(action==='slides'?tr('请选择 PPTX 或导出的 PDF 课件。','Choose a PPTX or PDF slide deck.'):tr('选好文件后即可使用快捷操作。','Choose a file, then pick an action.'));}
+    else {$('#github')?.focus();showError(tr('请先粘贴一个 GitHub 仓库地址。','Paste a GitHub repository URL first.'));}
     return;
   }
-  if(doc.kind!=='photo'&&doc.source.length>limit){showError(tr('当前资料有 '+fmt(doc.source.length)+' 字，请选取 60,000 字以内的原文。','Select up to 60,000 characters. Current length is '+fmt(doc.source.length)+'.'));return;}
+  if(doc.source.length>limit){showError(tr('当前资料有 '+fmt(doc.source.length)+' 字，请选取 60,000 字以内的原文。','Select up to 60,000 characters. Current length is '+fmt(doc.source.length)+'.'));return;}
   if(doc.sample){
     const answer=doc.study==='visual'&&action==='slides'?Lesson.visual(doc.focusPage):
       Deck.restore(doc)?Deck.samples[action==='slides'?doc.study||'summary':action]:sampleAnswer(action);
@@ -549,7 +523,6 @@ function modelPanel(){
   const busyAuth=!!auth.waiting;
   const issue=gpt&&!busyAuth&&!preview&&auth.issue;
   const manual=!pendingAction?.doc?.imagePages?.length&&pendingAction?.doc?.study!=='visual'&&!['route','trace'].includes(pendingAction?.action)&&gpt&&!busyAuth&&!preview&&pendingAction&&!pendingAction.question&&(!enabled||issue||connectMessage);
-  const photo=manual&&pendingAction.doc.kind==='photo';
   const providerTabs=tabs([['chatgpt','Cloud','ChatGPT'],['ollama','Laptop','Ollama']],provider,'provider',busyAuth);
   let content='';
   if(preview)content=`<p>${tr('这里是离线预览。请在电脑上启动 Folio 后连接自己的 ChatGPT 或本机 Ollama。预览不会访问你的账号。','Open the local web version to connect ChatGPT or Ollama. This preview does not access your account.')}</p><button class="secondary full" data-act="example">${tr('打开预制示例','Open sample')}</button>`;
@@ -579,8 +552,8 @@ function modelPanel(){
         <button class="textbtn link" data-act="copy-diagnostic">${icon('Copy')}${tr('复制诊断','Copy diagnostics')}</button>`:''}</div>`:''}
     ${connectMessage&&connectMessage!==issue?.message?`<div class="hint message">${esc(Messages.local(connectMessage))}</div>`:''}
     ${manual?`<div class="handoff"><strong>${tr('在 ChatGPT 网页中继续','Continue on ChatGPT')}</strong>
-      <p>${photo?tr('只复制指令。粘贴后请另行添加照片。','Only instructions will be copied. Attach the photo after pasting.'):tr('复制后到网页粘贴，确认内容再发送。','Paste into ChatGPT and review the contents before sending.')}</p>
-      <div class="row between"><button class="textbtn link" data-act="copy-task">${icon('Copy')}${photo?tr('复制照片指令','Copy photo instructions'):tr('复制指令和原文','Copy instructions and material')}</button>
+      <p>${tr('复制后到网页粘贴，确认内容再发送。','Paste into ChatGPT and review the contents before sending.')}</p>
+      <div class="row between"><button class="textbtn link" data-act="copy-task">${icon('Copy')}${tr('复制指令和原文','Copy instructions and material')}</button>
         <button class="textbtn link" data-act="open-chatgpt">${tr('打开 ChatGPT','Open ChatGPT')} ${icon('ExternalLink')}</button></div></div>`:''}</div>
     ${preview?'':`<div class="more row between"><label for="saveHistory">${tr('在本机保留最近 30 条记录','Keep the last 30 sessions on this device')}</label><input id="saveHistory" type="checkbox" ${prefs.history?'checked':''}></div>`}
     <div class="actions"><button data-act="close" class="secondary">${tr('关闭','Close')}</button>
@@ -664,79 +637,10 @@ async function wordText(file){
       pos+=46+u16(pos+28)+u16(pos+30)+u16(pos+32);
     }
   }catch{}
-  throw new Error(tr('未读到 DOCX 正文，请确认文件没有密码，或直接粘贴文字。','Could not read this DOCX. Remove its password or paste the text.'));
+  throw new Error(tr('未读到 DOCX 正文，请确认文件没有密码，或另存为 TXT 后导入。','Could not read this DOCX. Remove its password or save it as a TXT file.'));
 }
 let repoController=null;
 function cancelImport(){repoController?.abort();repoController=null;importRev++;busy='';hint='';}
-// Both the standalone preview and the local desktop client use this same
-// decoder. The original file, filename and EXIF fields are not sent to a model.
-async function preparePhoto(file){
-  if(file.size>20*1024*1024)throw new Error(tr('照片超过 20 MB，请先缩小照片。','Reduce the photo to 20 MB or less.'));
-  const head=new Uint8Array(await file.slice(0,12).arrayBuffer());
-  const starts=(...a)=>a.every((b,i)=>head[i]===b);
-  const png=starts(137,80,78,71,13,10,26,10);
-  const jpeg=starts(255,216,255);
-  const webp=starts(82,73,70,70)&&String.fromCharCode(...head.slice(8,12))==='WEBP';
-  if(!png&&!jpeg&&!webp)throw new Error(tr('请选择 JPG、PNG 或 WebP 图片。HEIC 照片请先导出为 JPEG。','Choose a JPG, PNG or WebP. Export HEIC as JPEG first.'));
-  let bitmap;
-  try{
-    bitmap=await createImageBitmap(file,{imageOrientation:'from-image'});
-  }catch{throw new Error(tr('照片无法解码，请检查文件或改用 JPG、PNG 格式。','Unable to read this photo. Check the file or try JPG or PNG.'));}
-  try{
-    if(!bitmap.width||!bitmap.height||bitmap.width*bitmap.height>52000000)throw new Error(tr('照片像素过多或尺寸无效，请缩小后重试。','Invalid or oversized photo. Resize it and try again.'));
-    const scale=Math.min(1,2400/Math.max(bitmap.width,bitmap.height));
-    const width=Math.max(1,Math.round(bitmap.width*scale));
-    const height=Math.max(1,Math.round(bitmap.height*scale));
-    const canvas=document.createElement('canvas');
-    canvas.width=width;canvas.height=height;
-    const ctx=canvas.getContext('2d',{alpha:false});
-    if(!ctx)throw new Error(tr('无法预处理这张照片，请重新打开工作台。','Unable to prepare this photo. Reopen the workspace.'));
-    ctx.imageSmoothingQuality='high';
-    ctx.fillStyle='#fff';ctx.fillRect(0,0,width,height);
-    ctx.drawImage(bitmap,0,0,width,height);
-    // Preserve crisp text on screenshots when possible. Re-encoding also
-    // bakes the orientation into the pixels and omits camera metadata.
-    const cap=4*1024*1024;
-    const fits=s=>s.startsWith('data:image/') && s.length<Math.floor(cap*4/3);
-    let source=png?canvas.toDataURL('image/png'):'';
-    for(const quality of [.93,.85,.74]){
-      if(fits(source))break;
-      source=canvas.toDataURL('image/jpeg',quality);
-    }
-    if(!fits(source))throw new Error(tr('处理后照片仍然过大，请只截取需要的部分。','The photo is still too large. Crop it to the area you need.'));
-    return {title:file.name||tr('粘贴的截图','Pasted screenshot'),kind:'photo',source,width,height,keepPhoto:false};
-  }finally{bitmap.close?.();}
-}
-function importPhoto(file){
-  if(!file||controller||busy)return;
-  mode='photo';
-  return load(tr('正在本机处理照片…','Preparing photo on this device…'),()=>preparePhoto(file),doc=>{
-    selectedPhoto=doc;previousPhoto=null;
-  });
-}
-// A screenshot of exactly the same lesson as the text example. This sample
-// is never treated as results for a user's own photo.
-function photoExample(){
-  const canvas=document.createElement('canvas');
-  canvas.width=1260;canvas.height=764;
-  const ctx=canvas.getContext('2d');
-  ctx.fillStyle='#f4f7f3';ctx.fillRect(0,0,1260,764);
-  ctx.fillStyle='#ffffff';ctx.fillRect(38,34,1184,696);
-  ctx.fillStyle='#187256';ctx.font='bold 21px sans-serif';ctx.fillText('FOLIO     /     ALGORITHMS     01',99,106);
-  ctx.fillStyle='#192e25';ctx.font='bold 55px Georgia,serif';ctx.fillText('Binary Search',96,182);
-  ctx.fillStyle='#c8e4d6';ctx.fillRect(98,212,1064,3);
-  ctx.fillStyle='#253a32';ctx.font='29px Georgia,serif';
-  let y=269;
-  for(const paragraph of example.source.split('\n\n').slice(1)){
-    let line='';
-    for(const word of paragraph.split(' ')){
-      if(ctx.measureText(line+word).width>1055){ctx.fillText(line,98,y);line='';y+=43;}
-      line+=word+' ';
-    }
-    ctx.fillText(line,98,y);y+=68;
-  }
-  return {kind:'photo',title:'Binary Search.png',width:1260,height:764,source:canvas.toDataURL('image/png'),sample:true};
-}
 function showPhoto(){
   const doc=page==='reader'?result:pickSource();
   if(doc?.kind!=='photo')return;
@@ -751,17 +655,20 @@ async function load(label,fn,assign){
     const res=await fn();
     if(seq!==importRev){res?.deck?.view?.close();return;}
     assign(res);
-    if(mode!=='photo'&&!pickSource()?.deck&&pickSource()?.source?.length>limit)hint=tr('内容超过 60,000 字。可直接编辑预览中的原文，缩短后再选择操作。','More than 60,000 characters. Shorten the source in the preview first.');
+    if(!pickSource()?.deck&&pickSource()?.source?.length>limit)hint=tr('内容超过 60,000 字。可直接编辑预览中的原文，缩短后再选择操作。','More than 60,000 characters. Shorten the source in the preview first.');
   }catch(e){if(seq===importRev)hint=e.message;}
   finally{if(seq===importRev){busy='';if(page==='home')home();}}
 }
 async function importFile(file){
   if(!file||controller)return;
+  if(file.type?.startsWith('image/')||/\.(png|jpe?g|webp|heic|heif|avif|gif|svg|bmp|tiff?|ico)$/i.test(file.name)){
+    showError(tr('不支持图片文件。请导入文档或代码文件。','Image files are unsupported. Choose a document or source file.'));
+    return;
+  }
   if(/\.zip$/i.test(file.name))return importRepo(file);
-  if(file.type?.startsWith('image/')||/\.(png|jpe?g|webp|heic|heif)$/i.test(file.name))return importPhoto(file);
   mode='file';
   await load(tr('正在本机读取文件…','Reading file on this device…'),async()=>{
-    if(file.size>20*1024*1024)throw new Error(tr('文件超过 20 MB，请拆分或粘贴选段。','File exceeds 20 MB. Split it or paste an excerpt.'));
+    if(file.size>20*1024*1024)throw new Error(tr('文件超过 20 MB，请拆分后导入。','File exceeds 20 MB. Split it into smaller files before importing.'));
     const name=file.name,extension=name.toLowerCase().split('.').at(-1);
     let body='';
     if(extension==='ppt')throw Error(tr('暂不支持旧版 .ppt。请用 PowerPoint 另存为 .pptx，或导出 PDF 后再导入。','Save this legacy .ppt as .pptx or export it to PDF before importing.'));
@@ -777,7 +684,7 @@ async function importFile(file){
     if(extension==='docx')body=await wordText(file);
     else{
       if(file.size>2500000)throw new Error(tr('文本文件太大，请先截取要处理的段落。','Text file too large. Choose a shorter passage.'));
-      if(!/^text\//.test(file.type)&&!/^(txt|md|mdx|rst|log|csv|tsv|json|xml|yml|yaml|py|js|jsx|tsx|ts|mjs|html|css|cs|vue|c|cc|h|hpp|cpp|swift|sql|rs|go|sh|java|lua|rb|kt|tex|s|asm|toml|makefile|r|pl|jl|php)$/i.test(extension))throw new Error(tr('暂不支持此类型。请选择 PPTX、PDF、DOCX、可读文本或代码。','Choose a PPTX, PDF, DOCX, text or source code file.'));
+      if(!/^text\//.test(file.type)&&!textExtensions.includes(extension))throw new Error(tr('暂不支持此类型。请选择 PPTX、PDF、DOCX、可读文本或代码。','Choose a PPTX, PDF, DOCX, text or source code file.'));
       const data=await file.arrayBuffer();
       try{body=new TextDecoder('utf-8',{fatal:true}).decode(data);}catch{throw new Error(tr('请将文件另存为 UTF-8 文本。','Save the file as UTF-8 text.'));}
       if(body.includes('\0'))throw new Error(tr('检测到二进制内容，请改用文本文件。','Binary data detected. Choose a text file.'));
@@ -853,26 +760,18 @@ async function runEvent(act,id,shift=false){
   switch(act){
     case 'home':cancelImport();home();break;
     case 'back':if(result.parent){result=result.parent;if(result.guide)Study.point(result);viewResult();break;}if(result.fromHistory)return runEvent('history');home();break;
-    case 'own':
-      if(result?.kind==='photo'){mode='photo';if(selectedPhoto?.sample){selectedPhoto=previousPhoto;previousPhoto=null;}}
-      else{exitSample();mode='file';}
-      home();break;
+    case 'own':exitSample();mode='file';home();break;
     case 'theme':await preference({theme:prefs.theme==='dark'?'light':'dark'});paintHeader();break;
     case 'models':pendingAction='';openModels();break;
-    case 'mode':if(busy)return;mode=id;home();if(mode==='text')$('#typed')?.focus();if(mode==='github')$('#github')?.focus();break;
+    case 'mode':
+      if(busy||!modes.some(([value])=>value===id))return;
+      mode=id;home();if(mode==='github')$('#github')?.focus();break;
     case 'example':
       if(panel)dismiss();
-      if(mode==='photo'||(page==='reader'&&result?.kind==='photo')){
-        if(!selectedPhoto?.sample)previousPhoto=selectedPhoto;
-        selectedPhoto=photoExample();mode='photo';
-      }else{
-        if(!selectedFile?.sample)previousFile=selectedFile;
-        selectedFile=example;mode='file';
-      }
-      home();break;
+      if(!selectedFile?.sample)previousFile=selectedFile;
+      selectedFile=example;mode='file';home();break;
     case 'pick':$('#picker').click();break;
     case 'pick-zip':$('#zip-picker').click();break;
-    case 'pick-photo':$('#photo-picker').click();break;
     case 'expand-photo':showPhoto();break;
     case 'zoom-photo':{
       const actual=$('.photoFull').classList.toggle('actual');
@@ -881,12 +780,10 @@ async function runEvent(act,id,shift=false){
       button.textContent=actual?tr('适应窗口','Fit to window'):tr('原始大小','Actual size');break;
     }
     case 'remove':
-      if(mode==='photo'){selectedPhoto=selectedPhoto?.sample?previousPhoto:null;previousPhoto=null;}
-      else if(mode==='github')repo=null;
+      if(mode==='github')repo=null;
       else if(selectedFile?.sample)exitSample();
       else{selectedFile?.deck?.view?.close();selectedFile=null;}
       home();break;
-    case 'clear-text':typed='';home();$('#typed').focus();break;
     case 'importRepo':await importRepo();break;
     case 'cancel-import':cancelImport();home();break;
     case 'execute':await execute(id);break;
@@ -910,7 +807,6 @@ async function runEvent(act,id,shift=false){
       if(result.study==='visual'&&!result.view&&!result.pending){toast(tr('历史记录未存原图，请重新导入课件。','Reimport your slides to restore the original images.'));break;}
       await execute(result.action,taskFor(result),result.pending||'');break;
     case 'stop':if(controller){controller.abort();await api('stop',{job}).catch(()=>{});}break;
-    case 'edit':mode='text';typed=result.source;home();$('#typed').focus();break;
     case 'copy-source':await copy(result.source);break;
     case 'copy':await copy(outputText());break;
     case 'download':download();break;
@@ -942,10 +838,9 @@ async function runEvent(act,id,shift=false){
       const task=pendingAction;
       if(!task||task.question)break;
       const {kind,title,source}=task.doc;
-      const payload={kind,action:task.action,language:prefs.language,...settingsFor(task.action,task.doc)};
-      if(kind!=='photo')Object.assign(payload,{title,source});
+      const payload={kind,title,source,action:task.action,language:prefs.language,...settingsFor(task.action,task.doc)};
       const {text}=await api('prompt',payload);
-      if(task===pendingAction&&provider==='chatgpt')await copyInPanel('copy-task',text,kind==='photo'?tr('已复制照片指令','Photo instructions copied'):tr('已复制指令和原文','Instructions and material copied'));
+      if(task===pendingAction&&provider==='chatgpt')await copyInPanel('copy-task',text,tr('已复制指令和原文','Instructions and material copied'));
       break;
     }
     case 'open-chatgpt':await api('chatgpt');break;
@@ -1012,8 +907,6 @@ document.addEventListener('change',async e=>{
     if(node.dataset?.include)return await Repo.include(node.dataset.include,node.checked);
     if(node.id==='picker'){const file=node.files[0];node.value='';await importFile(file);}
     if(node.id==='zip-picker'){const file=node.files[0];node.value='';if(file)await importRepo(file);}
-    if(node.id==='photo-picker'){const file=node.files[0];node.value='';await importPhoto(file);}
-    if(node.id==='keepPhoto'&&selectedPhoto)selectedPhoto.keepPhoto=node.checked;
     if(node.id==='uiLanguage')return await switchInterface(node.value);
     if(node.id==='language'){await preference({language:node.value});if(page==='reader')toast(tr('下次处理将使用','Next answer language · ')+languageName(node.value));}
     if(node.id==='saveHistory')await preference({history:node.checked});
@@ -1032,24 +925,12 @@ document.addEventListener('input',e=>{
   if(n.id==='repoSearch')Repo.search(value);
   if(n.id==='traceScenario'&&result?.action==='trace')result.scenario=value;
   if(n.id==='github')address=value;
-  if(n.id==='typed'||n.id==='original'){
-    if(n.id==='typed')typed=value;else if(!pickSource()?.sample)pickSource().source=value;
-    $('#count').textContent=fmt(value.length)+(n.id==='typed'?' / 60,000':'')+tr(' 字',' characters');
+  if(n.id==='original'&&selectedFile&&!selectedFile.sample&&!selectedFile.deck){
+    selectedFile.source=value;
+    $('#count').textContent=fmt(value.length)+tr(' 字',' characters');
     showError(value.length>limit?tr('原文超过 60,000 字，请选取部分内容。','Select up to 60,000 characters.'):'');
   }
   if(n.id==='search')filterHistory(value);
-});
-document.addEventListener('paste',e=>{
-  if(dialog.open||controller||busy||page!=='home'||!e.clipboardData)return;
-  // Pasting a rich selection often provides both text and a preview image.
-  // Let the focused editor handle it as text without changing input modes.
-  if(e.target?.matches?.('input,textarea,[contenteditable=true]')&&
-    (e.clipboardData.types?.includes?.('text/plain')||e.clipboardData.getData?.('text/plain')))return;
-  const items=Array.from(e.clipboardData.items||[]).filter(i=>i.kind==='file'&&i.type.startsWith('image/'));
-  if(!items.length)return;
-  e.preventDefault();
-  if(items.length>1){toast(tr('一次只可粘贴一张照片。','Paste one photo at a time.'));return;}
-  return importPhoto(items[0].getAsFile());
 });
 document.addEventListener('dragover',e=>{
   if(!e.dataTransfer.types.includes('Files'))return;

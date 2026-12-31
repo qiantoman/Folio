@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 const read=name=>readFileSync(new URL('../'+name,import.meta.url),'utf8');
-function fieldHarness(id='typed',initial='draft'){
+function fieldHarness(id='github',initial='draft'){
   const handlers={},messages=[],commands=[],events=[];
   const listen=(name,fn)=>{handlers[name]=fn;};
   const document={
@@ -47,18 +47,24 @@ test('GitHub toolbar pastes a single plain URL, updates application state and re
   await click('paste');assert.match(messages.at(-1),/一个仓库/);
   assert.equal(input.value,'https://github.com/example/new');
 });
-test('Text paste preserves surrounding content, copies selection or all, and never inserts HTML',async()=>{
-  const {click,input,clipboard,events,messages}=browser('typed','A?B');
-  input.selectionStart=1;input.selectionEnd=2;
+test('GitHub copy uses the selection or full address and leaves the input intact',async()=>{
+  const url='https://github.com/demo/repo';
+  const {click,input,clipboard,events,messages}=browser('github',url);
+  input.selectionStart=url.indexOf('demo');input.selectionEnd=url.length;
   let copied='';
   clipboard.writeText=async t=>{copied=t;};
-  await click('copy');assert.equal(copied,'?');
-  clipboard.readText=async()=>'<strong>中文</strong>\n';
-  await click('paste');
-  assert.equal(input.value,'A<strong>中文</strong>\nB');
-  assert.equal(events.length,1);
+  await click('copy');assert.equal(copied,'demo/repo');
   input.selectionStart=input.selectionEnd=3;
-  await click('copy');assert.equal(copied,input.value);assert.match(messages.at(-1),/已复制/);
+  await click('copy');assert.equal(copied,url);assert.match(messages.at(-1),/已复制/);
+  assert.equal(input.value,url);assert.deepEqual(events,[]);
+});
+test('A removed text input does not have access to clipboard controls',async()=>{
+  const {click,input,clipboard,context}=browser('typed','private');
+  assert.equal(vm.runInContext("clipTools('typed')",context),'');
+  let count=0;
+  clipboard.readText=clipboard.writeText=async()=>{count++;return 'replace';};
+  await click('copy');await click('paste');
+  assert.equal(count,0);assert.equal(input.value,'private');
 });
 test('Denied clipboard permissions retain keyboard access and do not destroy drafts',async()=>{
   const {click,input,document,clipboard,commands,messages}=browser();
@@ -70,7 +76,7 @@ test('Denied clipboard permissions retain keyboard access and do not destroy dra
 });
 test('Native text insertion and silent execCommand implementations both notify the draft exactly once',async()=>{
   for(const fires of [false,true]){
-    const {click,input,document,clipboard,events}=browser('typed','');
+    const {click,input,document,clipboard,events}=browser('github','');
     document.execCommand=(cmd,_,value)=>{
       assert.equal(cmd,'insertText');input.value=value;
       if(fires)input.dispatchEvent(new Event('input',{bubbles:true}));
@@ -94,7 +100,8 @@ test('Isolated preload delegates only trusted controls and sends no clipboard or
   const ipc=[];
   context.require=name=>{assert.equal(name,'electron');return {ipcRenderer:{invoke:async(...args)=>{ipc.push(args);return true;}}};};
   vm.runInContext(read('clipboard-preload.cjs'),context);
-  click('paste',false);click('paste',true,'unrelated');click('untrusted');assert.equal(ipc.length,0);
+  document.getElementById=name=>{assert.equal(name,'github');return input;};
+  click('paste',false);click('paste',true,'typed');click('paste',true,'unrelated');click('untrusted');assert.equal(ipc.length,0);
   click('copy');click('paste');assert.equal(document.activeElement,input);
   assert.equal(input.selectionEnd,input.value.length);
   assert.deepEqual(ipc,[['folio:edit-input','copy'],['folio:edit-input','paste']]);

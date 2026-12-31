@@ -84,8 +84,7 @@
 .readPicture{background:var(--button);color:white;min-height:36px;border-radius:9px;font-weight:580;font-size:13px;padding:6px 14px;flex:none}
 .readPicture .ic{width:16px;height:16px}
 .readPicture:hover:enabled{filter:brightness(1.1)}
-.deckFoot{display:flex;align-items:center;gap:12px;padding:10px 14px}
-.deckFoot .editText{margin-left:auto;flex:none}
+.deckFoot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 14px}
 .pageStrip{display:flex;gap:9px;padding:12px 14px 9px;justify-content:center;background:var(--surface);border-top:1px solid var(--line);flex:none}
 .pageStrip button{width:18%;max-width:120px;min-width:0;flex-direction:column;gap:4px;color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}
 .pageStrip [data-thumbnail]{display:flex;align-items:center;justify-content:center;border:1px solid var(--line);background:var(--chip);border-radius:6px;width:100%;aspect-ratio:16/9;overflow:hidden;position:relative}
@@ -105,7 +104,6 @@ dialog:has(.deckZoom){padding:0;width:96vw;max-width:96vw;height:94dvh;max-heigh
 }
 @media(max-width:960px){
  .reader:has(#deckReaderPage){width:calc(100% - 32px)}
- .deckFoot .editText span{display:none}
  .deckFoot{gap:9px}
 }
 @media(max-width:788px){
@@ -123,7 +121,6 @@ dialog:has(.deckZoom){padding:0;width:96vw;max-width:96vw;height:94dvh;max-heigh
  .slideNav span:first-of-type{min-width:57px}
  .deckFoot{padding:8px;min-height:45px}
  .deckFoot .readPicture{padding:4px 8px;font-size:12px;min-height:30px}
- .deckFoot .editText .ic{display:block}
  .deckSettings .deckCheck{font-size:12px}
 }
 .shell:has(.deckPreview){padding-top:clamp(18px,4vh,40px)}

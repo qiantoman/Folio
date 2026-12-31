@@ -37,7 +37,8 @@ test('Runtime language changes leave uploaded material, page keys, notes and cus
   assert.equal(Deck.action[2],'Summarize slides');
   assert.equal(Deck.modes.visual,'Explain this page');
   assert.match(clipTools('github'),/Paste link/);
-  assert.match(clipTools('typed'),/Copy selection/);
+  assert.match(clipTools('github'),/Copy link/);
+  assert.equal(clipTools('typed'),'');
   const box=Deck.previewBox(doc);
   assert.match(box,/Pages to read/);
   assert.match(box,/原文 不改/);

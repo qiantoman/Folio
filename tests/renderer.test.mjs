@@ -39,23 +39,45 @@ test('Offline UI renders all three actions and reader examples, including export
   await run("runEvent('own')");assert.match(page.innerHTML,/点击选择文件/);
   await run("runEvent('theme')");assert.equal(run('prefs.theme'),'dark');
 });
-test('Text and file inputs stay separate, example restores the file, and source is escaped',async()=>{
+test('Only File and GitHub are available in either interface language',async()=>{
+  const {run,get}=renderer(),page=get('#content');
+  for(const locale of ['zh-CN','en']){
+    await run("switchInterface('"+locale+"')");
+    for(const id of ['github','file']){
+      await run("runEvent('mode','"+id+"')");
+      const tabs=[...page.innerHTML.matchAll(/data-act="mode" data-id="([^"]+)"/g)].map(m=>m[1]);
+      assert.deepEqual(tabs,['file','github']);
+      assert.doesNotMatch(page.innerHTML,/id="typed"|data-act="pick-photo"/);
+      for(const obsolete of ['photo','text']){
+        await run("runEvent('mode','"+obsolete+"')");
+        assert.equal(run('mode'),id);
+      }
+    }
+  }
+  assert.doesNotMatch(read('index.html'),/id="photo-picker"/);
+});
+test('Edited file and repository URL survive tab changes, sample exit and safe rendering',async()=>{
   const {run,uiEvents,get}=renderer(),page=get('#content');
-  await run("runEvent('mode','text')");
-  uiEvents.input({target:{id:'typed',value:'保留文本草稿'}});
   await run("importFile(new File(['#include <stdio.h>\\n</textarea><script>evil</script>'], 'source.c'))");
   assert.match(page.innerHTML,/stdio.h/);assert(!page.innerHTML.includes('<script>evil'));
   assert.equal(run('pickSource().title'),'source.c');
+  uiEvents.input({target:{id:'original',value:'保留文件改动 <strong>'}});
+  await run("runEvent('mode','github')");
+  uiEvents.input({target:{id:'github',value:'https://github.com/demo/folio'}});
+  await run("runEvent('mode','file')");
   await run("runEvent('example')");await run("runEvent('remove')");
   assert.equal(run('pickSource().title'),'source.c');
-  await run("runEvent('mode','text')");
-  assert.equal(run('pickSource().source'),'保留文本草稿');
+  assert.equal(run('pickSource().source'),'保留文件改动 <strong>');
+  assert.match(page.innerHTML,/保留文件改动 &lt;strong&gt;/);
+  await run("runEvent('mode','github')");
+  assert.match(page.innerHTML,/value="https:\/\/github\.com\/demo\/folio"/);
+  await run("runEvent('mode','file')");
   await run("runEvent('execute','summary')");
   assert.match(get('#dialog').innerHTML,/离线预览/);
   assert.doesNotMatch(run("markdown('## <img src=a onerror=x>\\n**<script>**')"),/<img|<script>/);
 });
 test('UI model selection, progress, follow-up and settings are wired to local API methods',async()=>{
-  const {context,run,get,uiEvents}=renderer();
+  const {context,get}=renderer();
   const requests=[];
   context.fetch=async (path,{body})=>{
     const data=JSON.parse(body);requests.push([path,data]);
@@ -68,7 +90,7 @@ test('UI model selection, progress, follow-up and settings are wired to local AP
     location:{hash:'#local',pathname:'/',protocol:'http:'}});
   vm.runInContext(source.replace("const preview=location.protocol==='file:'||document.documentElement.hasAttribute('data-preview');","const preview=false;").replace(/\bboot\(\);\s*$/,'home();'),live);
   const call=expr=>vm.runInContext(expr,live);
-  await call("runEvent('mode','text')");uiEvents.input({target:{id:'typed',value:'测试文本'}});
+  await call("importFile(new File(['测试文本'],'笔记.txt'))");
   await call("runEvent('execute','summary')");assert.match(get('#dialog').innerHTML,/ChatGPT/);
   await call("runEvent('provider','ollama')");await call("runEvent('useModel')");
   assert.match(get('#content').innerHTML,/本地回答/);
@@ -76,6 +98,8 @@ test('UI model selection, progress, follow-up and settings are wired to local AP
   await call("runEvent('ask')");
   const tasks=requests.filter(([path])=>path==='/api/run').map(x=>x[1]);
   assert.equal(tasks.length,2);assert.equal(tasks[0].source,'测试文本');
+  assert.equal(tasks[0].kind,'file');assert.equal(tasks[0].title,'笔记.txt');
+  assert.doesNotMatch(get('#content').innerHTML,/data-act="edit"/);
   assert.equal(tasks[1].id,'first');assert.equal(tasks[1].question,'追问');
 });
 test('DOCX ZIP reader only opens the main document part',async()=>{
@@ -99,50 +123,47 @@ test('A scanned/binary file is not passed to the model as plain text',async()=>{
   assert.match(get('#content').innerHTML,/二进制/);
   assert.equal(run('pickSource()'),null);
 });
-test('Photo tab, paste, drop, opt-in and removal stay independent of text drafts',async()=>{
-  const {context,uiEvents,run,get}=renderer();
-  const data='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a+V8AAAAASUVORK5CYII=';
-  let closed=0;
-  context.createImageBitmap=async()=>({width:4800,height:3200,close:()=>closed++});
-  context.document.createElement=()=>({getContext:()=>({fillRect(){},drawImage(){},fillText(){},measureText(){return {width:10};}}),toDataURL:()=>data});
-  const file=new File([Buffer.from(data.split(',')[1],'base64')],'photo.png',{type:'image/png'});
-  await run("runEvent('mode','text')");
-  uiEvents.input({target:{id:'typed',value:'原文'}});
-  await run("runEvent('mode','photo')");
-  assert.match(get('#content').innerHTML,/点击选择照片/);
-  let prevented=false;
-  await uiEvents.paste({clipboardData:{items:[{kind:'file',type:'image/png',getAsFile:()=>file}]},preventDefault(){prevented=true;}});
-  assert.equal(prevented,true);
-  assert.equal(closed,1);
-  assert.equal(run('pickSource().width'),2400);
-  assert.equal(run('pickSource().height'),1600);
-  assert.equal(run('pickSource().keepPhoto'),false);
-  assert.match(get('#content').innerHTML,/查看大图/);
-  await run("runEvent('example')");await run("runEvent('execute','translate')");
-  assert.match(get('#content').innerHTML,/在有序数组中寻找目标/);
-  assert.match(get('#content').innerHTML,/data:image\/png/);
-  assert.doesNotMatch(get('#content').innerHTML,/作为文本编辑/);
-  await run("runEvent('own')");
-  assert.equal(run('pickSource().title'),'photo.png');
-  await run("runEvent('expand-photo')");
-  assert.match(get('#dialog').innerHTML,/原始大小/);
-  await run("runEvent('close')");await run("runEvent('remove')");
-  assert.equal(run('pickSource()'),null);
-  await uiEvents.drop({dataTransfer:{files:[file]},preventDefault(){}});
-  assert.equal(run('pickSource().source'),data);
-  await uiEvents.change({target:{id:'keepPhoto',checked:true}});
-  assert(run('asDocument(pickSource()).keepPhoto'));
-  await run("runEvent('mode','text')");
-  assert.equal(run('pickSource().source'),'原文');
+test('Image drop is rejected without reading the image or replacing an open file',async()=>{
+  const {uiEvents,run,get}=renderer();
+  await run("importFile(new File(['原文'],'notes.txt'))");
+  for(const [name,type] of [['photo.png','image/png'],['photo.JPG',''],['other.txt','image/png']]){
+    const file=new File(['unreadable'],name,{type});
+    file.arrayBuffer=()=>assert.fail('no photo import');
+    await uiEvents.drop({dataTransfer:{files:[file]},preventDefault(){}});
+    assert.match(get('#hint').textContent,/不支持图片/);
+    assert.equal(run('pickSource().source'),'原文');
+    assert.equal(run('pickSource().title'),'notes.txt');
+  }
 });
 test('Unsupported image types do not silently pass as text',async()=>{
   const {run,get}=renderer();
   await run("importFile(new File(['<svg/>'],'logo.svg',{type:'image/svg+xml'}))");
-  assert.equal(run('pickSource()'),null);assert.match(get('#content').innerHTML,/WebP 图片/);
+  assert.equal(run('pickSource()'),null);
+  assert.match(get('#hint').textContent,/不支持图片/);
+});
+
+test('Legacy text and photo sessions remain readable and exportable without submitting either source again',async()=>{
+  const {context,run,get,download}=renderer(),page=get('#content');
+  const image='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a+V8AAAAASUVORK5CYII=';
+  for(const kind of ['text','photo']){
+    context.old={kind,source:kind==='photo'?image:'原文 <private>',id:'saved',fromHistory:true,
+      title:'历史资料',action:'summary',language:'简体中文',model:'local',turns:[{answer:'当时的回答'}]};
+    run('result=old;viewResult()');
+    assert.match(page.innerHTML,/旧版记录 · 只读/);
+    assert.match(page.innerHTML,/当时的回答/);
+    assert.match(page.innerHTML,kind==='photo'?/<img src="data:image\/png;base64,/:/原文 &lt;private&gt;/);
+    assert.doesNotMatch(page.innerHTML,/data-act="(edit|retry|other|pick-photo|ask)"|id="ask"/);
+    assert.match(page.innerHTML,/data-act="download"/);
+    await run("runEvent('download')");
+    assert.equal(download.at(-1),'历史资料-总结.md');
+    await run("runEvent('retry')");
+    assert(!get('#dialog').open);
+    assert.equal(run('result===old'),true);
+  }
 });
 
 test('Model dialog separates diagnosis and task copies and never sends a task on login failure',async()=>{
-  const {context,get,uiEvents}=renderer(),dialog=get('#dialog');
+  const {context,get}=renderer(),dialog=get('#dialog');
   const copies=[],calls=[],buttons=new Map();
   const diagnostic='Folio · 换取登录凭证 · HTTP 403 · JSON/error · forbidden';
   let tick;
@@ -159,14 +180,14 @@ test('Model dialog separates diagnosis and task copies and never sends a task on
       const data=JSON.parse(body);calls.push([path,data]);
       if(path==='/api/login')return Response.json({accounts:[],waiting:true});
       if(path==='/api/status')return Response.json({accounts:[],waiting:false,status:'拒绝',issue:{message:'拒绝',diagnostic}});
-      if(path==='/api/prompt')return Response.json({text:data.kind==='photo'?'photo instructions':'instructions '+data.source});
+      if(path==='/api/prompt')return Response.json({text:'instructions '+data.source});
       if(path==='/api/chatgpt')return Response.json({});
       throw Error('unexpected request');
     }});
   vm.runInContext(source.replace("const preview=location.protocol==='file:'||document.documentElement.hasAttribute('data-preview');","const preview=false;").replace(/\bboot\(\);\s*$/,'home();'),live);
   const call=expr=>vm.runInContext(expr,live);
   call("network={label:'macOS 系统 HTTPS 代理',blocked:false}");
-  await call("runEvent('mode','text')");uiEvents.input({target:{id:'typed',value:'private material'}});
+  await call("importFile(new File(['private material'],'source.md'))");
   await call("runEvent('execute','translate')");
   assert.match(dialog.innerHTML,/登录网络 · macOS 系统 HTTPS 代理/);
   assert.match(dialog.innerHTML,/重新读取系统网络设置/);
@@ -185,11 +206,7 @@ test('Model dialog separates diagnosis and task copies and never sends a task on
   assert.deepEqual(calls[3][1],{});
   await call("runEvent('close')");await call("runEvent('models')");
   assert.match(dialog.innerHTML,/复制诊断/);
-  await call("runEvent('close')");await call("execute('summary',{kind:'photo',source:'private-image'})");
-  assert.match(dialog.innerHTML,/复制照片指令/);
-  await call("runEvent('copy-task')");
-  assert.equal(copies.at(-1),'photo instructions');
-  assert(!JSON.stringify(calls.at(-1)).includes('private-image'));
+  assert.doesNotMatch(dialog.innerHTML,/复制照片指令/);
 });
 
 // Run the actual UI handlers, localhost HTTP server, repository selector,
@@ -370,17 +387,19 @@ test('Budgeted source excerpts are contiguous, correctly numbered and limited, i
   assert.throws(()=>manualPrompt({action:'explain',kind:'github',title:'demo/source',language:'English',
     source:JSON.stringify({folioRepo:1,mode:'lines',parts:[{path:'src',text:'x',start:9,total:4}]})}),/选段/);
 });
-test('Rich text paste stays in the active GitHub/text editor when clipboard also has a preview image',async()=>{
+test('GitHub keeps its toolbar and native text paste when the clipboard includes a preview image',async()=>{
   const {run,uiEvents,get}=renderer();
-  for(const tab of ['github','text']){
-    await run("runEvent('mode','"+tab+"')");
-    assert.match(get('#content').innerHTML,/data-clip="paste"/);
-    assert.match(get('#content').innerHTML,/data-clip="copy"/);
-    await uiEvents.paste({target:{matches:()=>true},clipboardData:{types:['text/plain','image/png'],
+  await run("runEvent('mode','github')");
+  assert.match(get('#content').innerHTML,/data-clip="paste"/);
+  assert.match(get('#content').innerHTML,/data-clip="copy"/);
+  for(const types of [['text/plain','image/png'],['image/png']]){
+    await uiEvents.paste?.({target:{matches:()=>true},clipboardData:{types,
       items:[{kind:'file',type:'image/png',getAsFile:()=>assert.fail('unexpected image import')}]},
       preventDefault:()=>assert.fail('must preserve native paste')});
-    assert.equal(run('mode'),tab);
   }
+  uiEvents.input({target:{id:'github',value:'https://github.com/demo/acme'}});
+  assert.equal(run('address'),'https://github.com/demo/acme');
+  assert.equal(run('mode'),'github');
 });
 
 import {providers} from '../lib/providers.mjs';
@@ -605,11 +624,12 @@ test('GitHub actions are exclusive, file and logic views follow the same source 
   assert.equal(upstream.length,calls);assert.equal(sent.length,0);
   assert.equal(requests.some(([url])=>url==='/api/run'),false);
   await run("runEvent('back')");
-  for(const mode of ['file','photo','text']){
-    await run("runEvent('mode','"+mode+"')");
-    assert.match(home.innerHTML,mode==="file"?/data-id="slides"[\s\S]*data-id="translate"/:/data-id="summary"[\s\S]*data-id="translate"/);
-    assert.doesNotMatch(home.innerHTML,/data-id="(route|map)"/);
-  }
+  await run("runEvent('mode','file')");
+  assert.match(home.innerHTML,/data-id="slides"[\s\S]*data-id="translate"/);
+  assert.doesNotMatch(home.innerHTML,/data-id="(route|map)"/);
+  await run("importFile(new File(['Plain notes'],'notes.txt'))");
+  assert.match(home.innerHTML,/data-id="summary"[\s\S]*data-id="translate"/);
+  assert.doesNotMatch(home.innerHTML,/data-id="(route|map|slides)"/);
 });
 
 test('Smart reading validates targets, opens code, resumes via map and history without another request',async t=>{
@@ -861,19 +881,19 @@ test('Saved skills use checked GitHub sources and history retains the original i
   }
 });
 
-test('A text skill sees the current draft only, and switching to a built-in action drops skill settings',async t=>{
+test('A TXT file skill sees only the edited file, and switching to a built-in action drops skill settings',async t=>{
   const ui=await projectUI(t,project);
   const {get,run,uiEvents,requests,sent}=ui;
-  await run("runEvent('mode','text')");
+  await run("importFile(new File(['OLD_DRAFT'],'draft.txt'))");
   const source='课程笔记\n整理第二节中的三个概念。';
-  uiEvents.input({target:{id:'typed',value:source}});
+  uiEvents.input({target:{id:'original',value:source}});
   const id=await createUISkill(ui,'对照表','请按术语生成表格。');
   await run(`runEvent('skill-use','${id}')`);
-  assert.equal(run('result.kind'),'text');
+  assert.equal(run('result.kind'),'file');
   assert.match(get('#content').innerHTML,/对照表/);
   assert.match(sent[0][0].content,/请按术语生成表格/);
   assert(sent[0][1].content.includes(JSON.stringify(source)));
-  assert.doesNotMatch(JSON.stringify(sent[0]),/stage\.py|main\.py|MISLEADING_DOC/);
+  assert.doesNotMatch(JSON.stringify(sent[0]),/stage\.py|main\.py|MISLEADING_DOC|OLD_DRAFT/);
   await run("runEvent('other','summary')");
   assert.equal(run('result.action'),'summary');
   assert.equal(sent.length,2);
@@ -888,6 +908,7 @@ test('Offline lesson links to source pages, switches study modes and keeps the a
   await run("runEvent('deck-example')");
   assert.match(page.innerHTML,/预制课件示例/);
   await run("runEvent('execute','slides')");
+  assert.doesNotMatch(page.innerHTML,/data-act="edit"/);
   assert.match(page.innerHTML,/class="pageRef" data-act="deck-jump" data-id="3"/);
   assert.equal((page.innerHTML.match(/data-id="slides"/g)||[]).length,1);
   await run("runEvent('deck-jump','3')");
@@ -1024,8 +1045,8 @@ test('Only requested pages are rasterized for attachments, failed rendering neve
 test('Changing locale preserves drafts and output language, including in history and in slide examples',async()=>{
   const {context,get,run,uiEvents}=renderer(),page=get('#content');
   const change=value=>uiEvents.change({target:{id:'uiLanguage',value}});
-  await run("runEvent('mode','text')");
-  uiEvents.input({target:{id:'typed',value:'研究草稿 <tag>'}});
+  await run("importFile(new File(['笔记'],'稿件.txt'))");
+  uiEvents.input({target:{id:'original',value:'研究草稿 <tag>'}});
   await change('en');
   assert.equal(context.document.documentElement.lang,'en');
   assert.match(get('#homeNav').innerHTML,/Workspace/);

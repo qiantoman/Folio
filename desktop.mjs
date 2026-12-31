@@ -104,8 +104,9 @@ async function checkWindow(){
         const find=selector=>document.querySelector(selector);
         find('[data-act="mode"][data-id="github"]').click();
         if(!find('#github')||!find('[data-field="github"][data-clip="paste"]'))return false;
-        find('[data-act="mode"][data-id="text"]').click();
-        if(!find('#typed')||!find('[data-field="typed"][data-clip="copy"]'))return false;
+        if(!find('[data-field="github"][data-clip="copy"]'))return false;
+        find('[data-act="mode"][data-id="file"]').click();
+        if(!find('#zone')||!find('#picker')||!find('[data-act="deck-example"]'))return false;
         const sample=Repo.create({name:'example/sample',files:['main.py'],
           documents:[{path:'main.py',content:'print(11)'}]});
         const slot=document.createElement('div');

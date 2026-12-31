@@ -3,14 +3,13 @@
 // preload handles trusted button clicks before this browser fallback runs.
 function clipTools(field){
   const tr=(zh,en)=>globalThis.FolioEnglish?en:zh;
-  if(!['github','typed'].includes(field))return '';
-  const url=field==='github';
+  if(field!=='github')return '';
   const button=(action,title,label,svg)=>'<button type="button" class="textbtn" data-clip="'+action+'" data-field="'+field+
     '" title="'+title+'" aria-label="'+title+'">'+svg+label+'</button>';
   const pasteIcon='<svg aria-hidden="true" class="ic" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M8 4H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2h-2M8 12h8m-8 4h6"/></svg>';
   return `<span class="clipTools" role="group" aria-label="${tr('剪贴板','Clipboard')}">`+
-    button('paste',url?tr('粘贴仓库地址','Paste repository URL'):tr('粘贴文本','Paste text'),url?tr('粘贴链接','Paste link'):tr('粘贴','Paste'),pasteIcon)+
-    button('copy',url?tr('复制仓库地址或选中部分','Copy repository URL or selection'):tr('复制选中部分或全文','Copy selection or all text'),url?tr('复制链接','Copy link'):tr('复制','Copy'),icon('Copy'))+'</span>';
+    button('paste',tr('粘贴仓库地址','Paste repository URL'),tr('粘贴链接','Paste link'),pasteIcon)+
+    button('copy',tr('复制仓库地址或选中部分','Copy repository URL or selection'),tr('复制链接','Copy link'),icon('Copy'))+'</span>';
 }
 
 (()=>{
@@ -32,7 +31,7 @@ function clipTools(field){
     const button=event.target.closest?.('button[data-clip][data-field]');
     if(!button||button.disabled)return;
     const {clip,field}=button.dataset;
-    if(!['github','typed'].includes(field)||!['paste','copy'].includes(clip))return;
+    if(field!=='github'||!['paste','copy'].includes(clip))return;
     const input=document.getElementById(field);
     if(!input||input.disabled||input.readOnly||!input.matches('input,textarea'))return;
     input.focus();
@@ -53,7 +52,7 @@ function clipTools(field){
       }
       return;
     }
-    if(field==='github')input.select();
+    input.select();
     const start=input.selectionStart,end=input.selectionEnd;
     let text;
     try{text=await navigator.clipboard.readText();}
@@ -62,9 +61,9 @@ function clipTools(field){
     // moved their cursor or switched documents. Never paste into a stale target.
     if(!input.isConnected||document.activeElement!==input||input.value!==before||
       input.selectionStart!==start||input.selectionEnd!==end||input.disabled||input.readOnly)return;
-    if(field==='github')text=text.trim();
+    text=text.trim();
     if(!text){toast(tr('剪贴板里没有文本。','No text on the clipboard.'));return;}
-    if(field==='github'&&/[\r\n]/.test(text)){toast(tr('请只粘贴一个仓库地址。','Paste one repository URL at a time.'));return;}
+    if(/[\r\n]/.test(text)){toast(tr('请只粘贴一个仓库地址。','Paste one repository URL at a time.'));return;}
     // insertText preserves native undo. setRangeText is the fallback in browsers
     // without it, with the same input event used by keyboard paste.
     let notified=false;

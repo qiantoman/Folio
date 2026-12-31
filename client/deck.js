@@ -177,7 +177,6 @@ const Deck=(()=>{
     return `<div id="deckReaderPage">${readerPage(d)}</div>
       <div class="panefooter deckFoot">
         <span class="muted cut" title="${esc(note)}">${esc(note)}</span>
-        <button class="textbtn editText" data-act="edit" aria-label="${tr('作为文本编辑','Edit as text')}" ${controller?'disabled':''}>${icon('PenLine')}<span>${tr('编辑文字','Edit text')}</span></button>
         ${d.view?visualAction(d):''}</div>`;
   }
   // These fields are deliberately separate from asDocument(), which is sent over HTTP.
