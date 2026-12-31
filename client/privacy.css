@@ -1,0 +1,8 @@
+.privacyLine,.privacyActions{display:flex;align-items:center;justify-content:center;gap:6px 14px;flex-wrap:wrap}
+.privacyLine{margin:9px auto 0;color:var(--muted);text-align:center;font-size:14px}
+.privacyLine button{min-height:32px;color:var(--green);font-weight:550}
+.privacyLine button:hover{text-decoration:underline}
+.privacyInfo{font-size:15px;line-height:1.65;color:var(--muted)}
+.privacyInfo h3{font-size:16px;color:var(--text);margin:18px 0 6px}
+.privacyInfo p+p{margin-top:8px}
+.privacyActions{margin-top:20px;justify-content:flex-end}

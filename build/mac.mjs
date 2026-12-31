@@ -11,6 +11,7 @@ export const versions=Object.freeze({builder:'26.18.1',electron:'45.8.2'});
 const project=fileURLToPath(new URL('../',import.meta.url));
 const print=message=>console.log('  '+message);
 const runtime=['desktop.mjs','clipboard-preload.cjs',
+  'client/privacy.js','client/privacy.css','lib/metrics.mjs','lib/analytics-config.json',
   'client/clipboard.css','client/clipboard.js','client/codeview.js','client/codeview.css','client/repository.js','client/repository.css',
   'client/structure.js','client/reading.js','client/trace.js','client/walk.js','client/follow.js','client/logicmap.js','client/study.js','client/logicmap.css','client/study.css',
   'licenses/pptx-svg.txt','licenses/Temml.txt',

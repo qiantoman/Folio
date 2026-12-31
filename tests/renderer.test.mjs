@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {deflateRawSync} from 'node:zlib';
 
 const read=name=>readFileSync(new URL('../client/'+name,import.meta.url),'utf8');
-const source=['messages.js','icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','temml.min.js','notes.js','lesson.js','viewer.js','deck.js','skills.js','main.js'].map(read).join('\n');
+const source=['messages.js','icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','temml.min.js','notes.js','lesson.js','viewer.js','deck.js','skills.js','privacy.js','main.js'].map(read).join('\n');
 function renderer(search=''){
   const nodes=new Map(),uiEvents={},download=[];
   const get=id=>{
@@ -256,7 +256,7 @@ async function projectUI(t,files,settings={}){
   live.document.documentElement.hasAttribute=()=>false;
   const html=await (await fetch(server.origin)).text();
   const scripts=[...html.matchAll(/<script src="([^"]+)"/g)].map(m=>m[1]);
-  assert.deepEqual(scripts,['messages.js','icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','temml.min.js','notes.js','lesson.js','viewer.js','deck.js','skills.js','main.js']);
+  assert.deepEqual(scripts,['messages.js','icons.js','clipboard.js','codeview.js','repository.js','structure.js','reading.js','trace.js','walk.js','follow.js','logicmap.js','study.js','pptx.js','temml.min.js','notes.js','lesson.js','viewer.js','deck.js','skills.js','privacy.js','main.js']);
   await run(scripts.map(read).join('\n'));
   await run("preference({provider:'ollama',model:'local'})");
   await run("runEvent('mode','github')");

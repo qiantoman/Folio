@@ -278,6 +278,7 @@ function home(){
     ${Skills.buttons(!!busy)}
     ${sample?'':notice()}
     <div class="safe">${icon('ShieldCheck')}${sample?tr('示例内容已预置，不会调用模型或消耗额度。','Sample answers are built in. No model usage.'):preview?tr('离线预览 · 预制示例无需登录，使用自己的模型请启动网页版。','Offline preview · Start the local web version to use your own model.'):mode==='github'?tr('勾选源码用于讲解和智能阅读。项目地图仅在本机生成。','Select files to explain or explore. Project maps are created locally.'):tr('原文在本机解析，点击操作后才会发送给所选模型。','Files stay on this device until you run an action.')}</div>
+    ${Privacy.line()}
   </div>`;
   if(doc?.deck&&!busy)SlideViewer.mount($('#deckHomePage'),doc.deck);
   if(browsing)Repo.reveal(repo);
@@ -408,6 +409,7 @@ async function execute(action,doc=pickSource(),question=''){
   if(controller||busy||archived(doc))return;
   if(doc?.kind==='github'&&doc.docs){
     if(doc.loading){toast(tr('请等待文件载入。','Wait for the file to load.'));return;}
+    if(action==='map'&&!doc.sample)Privacy.track('map');
     if(['map','route','trace'].includes(action))return Study.start(doc,action);
     doc=Repo.plan(doc,'project',prefs.provider);
   }else if(doc?.workspace&&doc.plannedFor&&doc.plannedFor!==prefs.provider){
@@ -776,6 +778,9 @@ function exitSample(){if(selectedFile?.sample){selectedFile=previousFile;previou
 async function runEvent(act,id,shift=false){
   if(controller&&!act.startsWith('repo-')&&!['deck-prev','deck-next','deck-original','deck-text','deck-jump','deck-scale','deck-expand'].includes(act)&&!['stop','copy-source','copy','download','theme','manage','close','expand-photo','zoom-photo'].includes(act)){toast(tr('请等待生成完成，或点击停止生成。','Wait for the response to finish or click Stop.'));return;}
   if(page==='home'&&act!=='theme'){hint='';const el=$('#hint');if(el)el.hidden=true;}
+  if(act.startsWith('privacy-'))return Privacy.handle(act);
+  if(!busy&&act==='deck-example')Privacy.track('demo_lecture');
+  if(!busy&&!repo&&act==='project-example')Privacy.track('demo_project');
   if(act.startsWith('type-'))return updateType(act,id);
   if(act.startsWith('skill-')||(act==='close'&&panel==='skill'))return Skills.handle(act,id);
   if(act.startsWith('deck-'))return Deck.handle(act,id);
@@ -977,7 +982,7 @@ document.addEventListener('drop',e=>{
 async function boot(){
   try{
     if(!preview){
-      const data=await api('init');Skills.init(data.skills);prefs=data.prefs;auth=data.auth;recent=data.recent;network=data.network;
+      const data=await api('init');Privacy.init(data);Skills.init(data.skills);prefs=data.prefs;auth=data.auth;recent=data.recent;network=data.network;
     }
     const params=preview&&location.search?new URLSearchParams(location.search):null;
     if(params?.get('lang')==='en')prefs.uiLanguage='en';
