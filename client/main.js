@@ -115,7 +115,11 @@ function localize(){
   $('#drop').innerHTML='<div>'+icon('FileUp')+tr('松开以导入文件','Drop to import')+'</div>';
   $('#uiLanguage').value=tr('zh-CN','en');
   $('#model').title=tr('模型设置','Model settings');
-  for(const [id,label] of [['#typeSettings',tr('阅读字体','Reading preferences')],['#uiLanguage',tr('界面语言','Interface language')]]){
+  for(const [id,label] of [
+    ['#typeSettings',tr('阅读字体','Reading preferences')],
+    ['#feedbackLink',tr('意见反馈','Feedback')],
+    ['#uiLanguage',tr('界面语言','Interface language')]
+  ]){
     const el=$(id);el.title=label;el.setAttribute('aria-label',label);
   }
   appearance();
