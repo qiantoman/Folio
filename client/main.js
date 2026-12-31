@@ -13,7 +13,7 @@ const languageName=lang=>globalThis.FolioEnglish?
   (['Simplified Chinese','English','Traditional Chinese','Japanese','Spanish','French','German','Korean'][languages.indexOf(lang)]||lang):lang;
 const limit=60000;
 const textExtensions='txt md mdx rst log csv tsv json xml yml yaml py js jsx tsx ts mjs html css cs vue c cc h hpp cpp swift sql rs go sh java lua rb kt tex s asm toml makefile r pl jl php'.split(' ');
-$('#picker').accept=['text/*','.docx','.pptx','.pdf','.zip',...textExtensions.map(ext=>'.'+ext)].join(',');
+$('#picker').accept=['text/*','.docx','.pptx','.pdf','.zip','.folio-skill',...textExtensions.map(ext=>'.'+ext)].join(',');
 let actions,githubActions,modes,fileActions,customAction,allActions;
 function actionLabels(){
   actions=[
@@ -665,6 +665,7 @@ async function load(label,fn,assign){
 }
 async function importFile(file){
   if(!file||controller)return;
+  if(Skills.isFile(file))return Skills.importFile(file);
   if(file.type?.startsWith('image/')||/\.(png|jpe?g|webp|heic|heif|avif|gif|svg|bmp|tiff?|ico)$/i.test(file.name)){
     showError(tr('不支持图片文件。请导入文档或代码文件。','Image files are unsupported. Choose a document or source file.'));
     return;
@@ -910,6 +911,7 @@ document.addEventListener('change',async e=>{
     if(node.id==='repoMapModule')return await Study.handle('repo-map-jump',node.value);
     if(node.dataset?.include)return await Repo.include(node.dataset.include,node.checked);
     if(node.id==='picker'){const file=node.files[0];node.value='';await importFile(file);}
+    if(node.id==='skill-picker'){const file=node.files[0];node.value='';return await Skills.importFile(file);}
     if(node.id==='zip-picker'){const file=node.files[0];node.value='';if(file)await importRepo(file);}
     if(node.id==='uiLanguage')return await switchInterface(node.value);
     if(node.id==='language'){await preference({language:node.value});if(page==='reader')toast(tr('下次处理将使用','Next answer language · ')+languageName(node.value));}

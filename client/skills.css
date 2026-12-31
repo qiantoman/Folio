@@ -1,8 +1,10 @@
 /* Personal shortcuts share the columns of the built-in tools. */
 .toolhead:has(.skillAdd){flex-wrap:wrap;row-gap:4px}
-.skillAdd{margin-right:auto;color:var(--green);padding:0 9px;border-radius:8px;gap:4px;white-space:nowrap}
-.skillAdd:hover{background:var(--mint)}
-.skillAdd .ic{width:15px;height:15px;stroke-width:2.2}
+.skillTools{display:flex;align-items:center;margin-right:auto}
+.skillTools .textbtn{padding:0 9px;border-radius:8px;gap:4px;white-space:nowrap}
+.skillAdd{color:var(--green)}
+.skillTools .textbtn:hover{background:var(--mint);color:var(--green)}
+.skillTools .ic{width:15px;height:15px;stroke-width:2.2}
 .skillCards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 16px;margin-top:14px}
 .skillCard{display:flex;align-items:center;gap:4px;border-radius:14px;padding-right:7px;min-width:0}
 .skillUse{flex:1;align-self:stretch;min-width:0;min-height:58px;text-align:left;justify-content:flex-start;gap:11px;padding:10px 4px 10px 14px;border-radius:13px 6px 6px 13px}
@@ -13,8 +15,8 @@
 .skillUse .badge .ic{width:18px;height:18px}
 .skillUse:hover:not(:disabled){color:var(--green);background:var(--bed)}
 .skillCard:has(.skillUse:hover:not(:disabled)){border-color:var(--dashed)}
-.skillEdit{width:36px;height:36px}
-.skillEdit .ic{width:16px;height:16px}
+.skillEdit,.skillExport{width:36px;height:36px}
+.skillEdit .ic,.skillExport .ic{width:16px;height:16px}
 .repoHome .skillCards{gap:12px;margin-top:12px}
 @media(max-width:960px){
   .skillCards{gap:12px;margin-top:12px}
@@ -23,13 +25,26 @@
 @media(max-width:650px){
   .skillCards,.repoHome .skillCards{grid-template-columns:minmax(0,1fr);gap:9px;margin-top:10px}
   .skillUse{padding-left:16px;gap:12px}
-  .skillEdit{width:42px;height:42px}
+  .skillEdit,.skillExport{width:42px;height:42px}
   .toolhead:has(.skillAdd){column-gap:7px}
-  .skillAdd{padding:0 5px}
+  .skillTools .textbtn{padding:0 5px}
+  .skillImport span{display:none}
+  .skillTools .skillImport{width:32px}
 }
-@media(max-width:385px){
+@media(max-width:520px){
   .toolhead:has(.skillAdd) .target>span:first-child{display:none}
+}
+@media(max-width:435px){
   .toolhead:has(.skillAdd)>.muted{font-size:11.5px}
+  html[lang=en] .toolhead:has(.skillAdd) .target{width:100%;justify-content:space-between}
+  html[lang=en] .toolhead:has(.skillAdd) .target>span:first-child{display:inline}
+  html[lang=en] .skillTools{margin-right:0}
+  html[lang=en] .skillTools .skillImport{width:auto}
+  html[lang=en] .skillImport span{display:inline}
+}
+@media(max-width:365px){
+  .skillTools .skillImport{width:auto}
+  .skillImport span{display:inline}
 }
 
 /* Keep the prompt editable even on a phone with the keyboard open. */
@@ -42,6 +57,7 @@ dialog:has(#skillEditor){width:min(558px,92vw);max-height:90dvh;overscroll-behav
 #skillCount{font-variant-numeric:tabular-nums;font-size:12px;color:var(--muted)}
 #skillCount.danger{color:var(--warn);font-weight:600}
 #skillNote{font-size:12.5px;margin:10px 0 0}
+#skillEditor .skillWarning{color:var(--warn);background:var(--bed);border-left:3px solid var(--warn);padding:8px 12px;border-radius:3px 9px 9px 3px;font-size:13px}
 #skillEditor .actions{flex-wrap:wrap;gap:9px;margin-top:19px}
 #skillEditor .actions .danger{margin-right:auto}
 #skillEditor .secondary,#skillEditor .primary{min-width:82px}
