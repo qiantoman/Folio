@@ -1,5 +1,5 @@
 // Installed desktop entry. Electron supplies its own Node.js and Chromium.
-import { app, BrowserWindow, dialog, Menu, shell, session } from 'electron';
+import * as electron from 'electron';
 import { writeFileSync, lstatSync, mkdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,7 +7,10 @@ import { tmpdir } from 'node:os';
 import { start } from './lib/app.mjs';
 import { publicMessage } from './lib/state.mjs';
 import { createNetwork } from './lib/network.mjs';
+import { credentialProtection, openFeedback, updateChecks } from './build/mac-runtime.mjs';
+import pkg from './package.json' with {type:'json'};
 
+const {app,BrowserWindow,dialog,Menu,shell,session,safeStorage,autoUpdater}=electron;
 const testing=process.argv.includes('--folio-smoke-test');
 let service,win,testDir;
 app.setName('Folio');
@@ -29,11 +32,33 @@ function focusWindow(){
   if(win.isMinimized())win.restore();
   win.show();win.focus();
 }
-function configureMenu(){
+async function updateDialog(id,version){
+  if(!win||win.isDestroyed())return false;
+  const english=await win.webContents.executeJavaScript('document.documentElement.lang==="en"');
+  const t=(zh,en)=>english?en:zh;
+  const messages={
+    download:t('发现 Folio '+version+'，下载并在下次启动时安装？','Download Folio '+version+' and install on next launch?'),
+    restart:t('更新已验证。现在重启 Folio 吗？','Update verified. Restart Folio now?'),
+    latest:t('当前已是最新版本。','You have the latest version.'),
+    busy:t('正在检查或下载更新。','An update check or download is in progress.'),
+    disabled:t('此测试版本未启用自动更新。请向发布者获取新版本。','Automatic updates are disabled for this test build. Contact the publisher for a new copy.'),
+    error:t('无法获取或验证更新，请稍后重试。','Could not retrieve or verify the update. Try again later.')
+  };
+  const action=id==='download'?t('下载更新','Download update'):id==='restart'?t('立即重启','Restart now'):null;
+  const result=await dialog.showMessageBox(win,{
+    type:id==='error'?'warning':'info',title:'Folio',message:messages[id],
+    detail:id==='restart'?t('请先保存工作并等待生成完成。选“稍后”将在下次启动时更新。',
+      'Save your work and let any generation finish. Choose Later to update on the next launch.'):'',
+    buttons:action?[action,t('稍后','Later')]:[t('确定','OK')],defaultId:action?1:0,cancelId:action?1:0
+  });
+  return result.response===0;
+}
+function configureMenu(checkUpdates){
   if(process.platform!=='darwin')return;
   Menu.setApplicationMenu(Menu.buildFromTemplate([
     {label:'Folio',submenu:[
-      {role:'about',label:'关于 Folio'},{type:'separator'},
+      {role:'about',label:'关于 Folio'},
+      {label:'检查更新… / Check for Updates…',click:()=>void checkUpdates(true)},{type:'separator'},
       {role:'hide',label:'隐藏 Folio'},{role:'hideOthers',label:'隐藏其他应用'},
       {role:'unhide',label:'全部显示'},{type:'separator'},{role:'quit',label:'退出 Folio'}]},
     {label:'编辑',submenu:[
@@ -132,16 +157,23 @@ async function launch(){
   await session.defaultSession.setProxy({mode:'direct'});
   const offline=()=>{throw Error('Network disabled during application check');};
   service=await start(testing?{dir:join(testDir,'data'),http:offline,openExternal:offline}
-    :{network,openExternal:url=>shell.openExternal(url)});
+    :{network,openExternal:url=>shell.openExternal(url),credentialProtection:credentialProtection(safeStorage)});
   session.defaultSession.setPermissionRequestHandler((_contents,_permission,cb)=>cb(false));
   win=new BrowserWindow({width:1190,height:865,minWidth:740,minHeight:620,show:false,
     backgroundColor:'#f8f9f6',title:'Folio',autoHideMenuBar:true,
     webPreferences:{nodeIntegration:false,contextIsolation:true,sandbox:true,webSecurity:true,devTools:!app.isPackaged,
       preload:fileURLToPath(new URL('./clipboard-preload.cjs',import.meta.url))}});
-  win.webContents.setWindowOpenHandler(()=>({action:'deny'}));
+  win.webContents.setWindowOpenHandler(details=>testing?{action:'deny'}:
+    openFeedback(details,win.webContents.getURL(),service.origin,url=>shell.openExternal(url)));
   win.webContents.on('will-navigate',(event,url)=>{if(new URL(url).origin!==service.origin)event.preventDefault();});
   if(!testing){
-    configureMenu();
+    const checkUpdates=updateChecks({
+      repository:app.isPackaged&&process.platform==='darwin'&&pkg.folioUpdates,
+      arch:process.arch,current:pkg.version,updater:autoUpdater,ask:updateDialog,
+      fetch:(url,init)=>upstream.fetch(url,init)
+    });
+    configureMenu(checkUpdates);
+    win.webContents.once('did-finish-load',()=>setTimeout(()=>void checkUpdates(),4000).unref());
     configureEditing(win,service.origin);
     win.once('ready-to-show',focusWindow);
     app.on('second-instance',focusWindow);

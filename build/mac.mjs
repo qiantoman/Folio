@@ -10,7 +10,7 @@ import pkg from '../package.json' with {type:'json'};
 export const versions=Object.freeze({builder:'26.18.1',electron:'45.8.2'});
 const project=fileURLToPath(new URL('../',import.meta.url));
 const print=message=>console.log('  '+message);
-const runtime=['desktop.mjs','clipboard-preload.cjs',
+const runtime=['desktop.mjs','clipboard-preload.cjs','build/mac-runtime.mjs',
   'client/privacy.js','client/privacy.css','lib/metrics.mjs','lib/analytics-config.json',
   'client/clipboard.css','client/clipboard.js','client/codeview.js','client/codeview.css','client/repository.js','client/repository.css',
   'client/structure.js','client/reading.js','client/trace.js','client/walk.js','client/follow.js','client/logicmap.js','client/study.js','client/logicmap.css','client/study.css',
@@ -57,8 +57,10 @@ export function stage(from,to){
   json(join(to,'package.json'),{name,productName,version,description,main,type,license,private:true});
   const config={
     appId:'local.folio.workbench',productName:'Folio',electronVersion:versions.electron,asar:true,
-    directories:{buildResources:'build',output:'output'},npmRebuild:false,publish:null,
-    files:['desktop.mjs','clipboard-preload.cjs','lib/**/*','client/**/*','licenses/**/*','package.json'],
+    directories:{buildResources:'resources',output:'output'},npmRebuild:false,publish:null,
+    files:['desktop.mjs','clipboard-preload.cjs','build/mac-runtime.mjs','lib/**/*','client/**/*','licenses/**/*','package.json'],
+    electronFuses:{runAsNode:false,enableNodeOptionsEnvironmentVariable:false,enableNodeCliInspectArguments:false,
+      enableEmbeddedAsarIntegrityValidation:true,onlyLoadAppFromAsar:true,grantFileProtocolExtraPrivileges:false},
     mac:{target:'dir',category:'public.app-category.productivity',icon:'build/Folio.icns',
       identity:'-',hardenedRuntime:false,notarize:false}
   };
@@ -75,7 +77,7 @@ export function buildEnvironment(base=process.env){
   env.npm_config_fund='false';env.npm_config_audit='false';
   return env;
 }
-function run(bin,args,cwd,timeout,reason,env=buildEnvironment()){
+export function run(bin,args,cwd,timeout,reason,env=buildEnvironment()){
   const result=spawnSync(bin,args,{cwd,timeout,stdio:'inherit',shell:false,env,killSignal:'SIGKILL'});
   if(result.error?.code==='ENOENT')throw new Error('找不到 '+bin+'。请检查 Node.js、npm 及 Mac 系统工具。');
   if(result.error?.code==='ETIMEDOUT')throw new Error('等待超时。'+reason);
