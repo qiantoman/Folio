@@ -13,10 +13,12 @@ Folio 需要在 macOS 上完成打包、签名检查和启动自检。浏览器�
 
 ### GitHub Actions
 
-工作流 **Folio macOS installers** 只接受来自 main 的手动触发，分别使用 Apple 芯片和 Intel 的 macOS 15 运行器。它使用只读仓库权限，不会创建 GitHub Release 或更改仓库可见性。私有仓库使用 macOS 运行器会消耗 Actions 额度。
+工作流 **Folio macOS installers** 仅在公开仓库的 main 分支上手动触发。私有仓库和内部仓库会在分配运行器之前跳过任务。公开仓库使用 GitHub 的标准 macOS 运行器，分别为 Apple 芯片和 Intel 构建。请勿改用付费的大型运行器。工作流使用只读仓库权限，不会创建 GitHub Release 或更改仓库可见性。
+
+希望完全避免托管构建用量时，请在自己的 Mac 上使用下方本机构建步骤。测试版不需要 Apple Developer ID。正式公证版需要有效的开发者身份。用户使用工作台不依赖本仓库的 CI、官网或开发者账户。
 
 1. 在 GitHub 的 Actions 中选择上述工作流并点击 **Run workflow**，先选 `beta`。也可使用 `gh workflow run mac.yml --ref main -f channel=beta`。
-2. 两个任务都会运行测试、启动检查、打包、签名验证以及解压后的 Electron 工作台自检。在运行记录的 Artifacts 区域下载 `Folio-beta-arm64` 或 `Folio-beta-x64`。私有仓库的构建产物需要仓库权限，保留 7 天。
+2. 两个任务都会运行测试、启动检查、打包、签名验证以及解压后的 Electron 工作台自检。在运行记录的 Artifacts 区域下载 `Folio-beta-arm64` 或 `Folio-beta-x64`。构建产物保留 7 天，请勿在产物或日志中加入任何凭据、个人资料或测试输入。
 3. 从产物中解压 DMG，打开并将 Folio 拖进应用程序文件夹。Beta 未经过 Apple 公证，可能被 Gatekeeper 拦截。对外分发请使用签名版。
 4. 正式版配置好以下凭据后选择 `signed`。未配置或验证失败时，工作流不会退回临时签名。
 

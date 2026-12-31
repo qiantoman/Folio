@@ -14,7 +14,8 @@ permissions:
 
 jobs:
   build:
-    if: github.ref == 'refs/heads/main'
+    # Never allocate a hosted macOS runner for a private or internal repository.
+    if: github.ref == 'refs/heads/main' && github.event.repository.visibility == 'public'
     strategy:
       fail-fast: false
       matrix:

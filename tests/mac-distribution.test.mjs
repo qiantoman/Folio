@@ -18,6 +18,14 @@ const temporary=t=>{
 };
 const json=file=>JSON.parse(readFileSync(file,'utf8'));
 
+test('macOS CI stays manual and skips non-public repositories before provisioning runners',()=>{
+  const workflow=readFileSync(new URL('../.github/workflows/mac.yml',import.meta.url),'utf8');
+  assert.match(workflow,/^on:\n  workflow_dispatch:/m);
+  assert.doesNotMatch(workflow,/^  (?:push|schedule|pull_request|pull_request_target):/m);
+  assert.match(workflow,/^    if: github\.ref == 'refs\/heads\/main' && github\.event\.repository\.visibility == 'public'$/m);
+  assert.deepEqual([...workflow.matchAll(/- runner: (\S+)/g)].map(m=>m[1]),['macos-15','macos-15-intel']);
+});
+
 test('Only signed distributions have a release feed and require hardened runtime and notarization',t=>{
   for(const channel of ['beta','signed'])for(const arch of ['arm64','x64']){
     const dir=temporary(t),settings=releaseSettings(channel,arch,env),signed=channel==='signed';
