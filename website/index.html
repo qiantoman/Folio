@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'; connect-src 'self' https://us.i.posthog.com https://eu.i.posthog.com">
+<meta name="description" content="Try Folio with a lecture on binary search or trace the path through a small Python project. No account needed for the demos.">
+<title>Folio · AI reading workspace</title>
+<link rel="icon" href="mark.svg">
+<link rel="stylesheet" href="site.css">
+<script defer src="config.js"></script>
+<script defer src="site.js"></script>
+</head>
+<body id="top">
+<header class="nav frame">
+  <a class="brand" href="#top"><img width="35" height="35" src="mark.svg" alt="">Folio</a>
+  <nav aria-label="Folio">
+    <a href="#skills" data-z="分享 Skill">Skills</a>
+    <a href="#details" data-z="使用与隐私">FAQ</a>
+    <a class="feedback" href="https://tally.so/r/2jLoxg" target="_blank" rel="noreferrer noopener" data-z="反馈">Feedback</a>
+    <button id="lang" type="button">简体中文</button>
+  </nav>
+</header>
+<main class="frame">
+  <section class="hero">
+    <h1><span data-z="读懂课件，">Read the slides.</span> <em data-z="跟着代码走。">Trace the code.</em></h1>
+    <p data-z="用自己的 AI 阅读 PPT、PDF 和 GitHub 项目。每一步解释，都能对照原文。">Study slides, PDFs and GitHub projects with your own AI. Keep each explanation beside the page or line it refers to.</p>
+    <div class="ctas">
+      <button class="solid" id="openLecture"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h16v13H4zM2 3h20M12 16v5M8 21l4-3 4 3"/></svg><span data-z="试读课件">Try a lecture</span></button>
+      <button id="openProject"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l-5 5 5 5M17 7l5 5-5 5M14 4l-4 16"/></svg><span data-z="跟着代码走">Explore code</span></button>
+      <a class="download" id="download" hidden data-z="下载 Mac 版" rel="noopener noreferrer">Download for Mac</a>
+    </div>
+    <small data-z="交互示例已预置，无需登录或消耗模型额度。">Interactive examples with built-in answers. No sign-in or model usage.</small>
+  </section>
+  <aside id="notice" hidden>
+    <p data-z="允许 PostHog 统计官网访问和点击次数吗？默认关闭，服务商可见连接 IP。可在页底更改。">Allow PostHog to count visits and clicks? Off by default. PostHog sees your connection IP. Change this in the footer.</p>
+    <div><button id="decline" data-z="不用了">No thanks</button><button id="agree" data-z="同意统计">Allow analytics</button></div>
+  </aside>
+  <section class="stage" id="demo" tabindex="-1" aria-label="Interactive demo">
+    <div class="window">
+      <div class="titlebar"><div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="tabs"><button id="lecture" aria-pressed="true" data-z="课件">Lecture</button><button id="project" aria-pressed="false" data-z="代码">Code</button></div>
+        <div class="status" data-z="示例">Demo</div>
+      </div>
+      <div class="split">
+        <div class="document"><div class="file" id="file"></div><div id="paper"></div></div>
+        <div class="note">
+          <div class="mode"><img width="22" height="22" src="mark.svg" alt=""><span id="mode"></span></div>
+          <div id="explain" aria-live="polite" aria-atomic="true"></div>
+          <div class="pager"><div id="progress"></div><button id="prev" data-z="上一步">Back</button><button id="next" class="solid">Next step</button></div>
+        </div>
+      </div>
+    </div>
+  </section>
+  <section class="skills" id="skills">
+    <div><h2 data-z="把好用的指令，存成一个按钮。">Save a good prompt<br>as a button.</h2>
+    <p data-z="在 Folio 的「快捷操作」中导入 Skill，先查看、修改指令，再决定是否保存。换一份材料，同一个按钮还能继续用。">Import a Skill under Quick actions in Folio. Read and edit the instructions before you save them, then reuse the same button on a different file.</p>
+    <button id="saveSkill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 9a7 7 0 1 1 11 6l-1 2H9l-1-2A7 7 0 0 1 5 9ZM9 21h6"/></svg><span data-z="下载复习 Skill">Download study Skill</span></button></div>
+    <div class="recipe"><div><strong data-z="检查理解">Concept check</strong><small>.folio-skill</small></div>
+      <p id="prompt" data-z="针对材料中最容易混淆的两个概念，先用一个具体例子解释区别，标出原文依据。再给我一道需要运用这一区别的新题，等我回答后再讲解。">Pick two ideas in this material that are easy to confuse. Explain the difference with a concrete example and cite the source. Give me a new problem that tests the distinction. Wait for my answer before explaining the solution.</p>
+    </div>
+  </section>
+  <section class="faq" id="details">
+    <h2 data-z="使用与隐私">Using Folio</h2>
+    <div>
+    <details open><summary data-z="如何使用自己的文件或仓库？">Can I use my own files or repository?</summary><p id="availability" data-z="网站提供两套交互示例。Mac 版正在小范围测试，公开下载会在这里开放。安装后可以选择 PPTX、PDF，或粘贴公开 GitHub 仓库地址。">This site offers two interactive examples. Folio for Mac is in private testing. Public downloads will appear here. The app opens PPTX and PDF files, public GitHub links and local source ZIPs.</p></details>
+    <details><summary data-z="需要订阅吗？">Do I need a subscription?</summary><p data-z="示例无需账号。使用自己的材料时，可以选择本机 Ollama，或在符合条件的账号和地区授权使用 ChatGPT 额度。登录成功不代表所有模型和功能均可用。">The demos need no account. For your own material, use a local Ollama model or authorize ChatGPT plan usage where supported. Availability depends on account, model and region.</p></details>
+    <details><summary data-z="我的资料会去哪里？">Where does my material go?</summary><p data-z="文件在电脑上解析。打开仓库网址会访问 GitHub。选择云端模型后，运行操作会把选定材料、指令及必要上下文发给该服务。历史记录保存在本机，可以关闭和清除。反馈由 Tally 单独收集。">The app parses files locally. Opening a repository link contacts GitHub. When you run a cloud model, it receives the selected content, prompt and necessary context. History is stored locally and can be disabled or cleared. Feedback goes separately to Tally.</p></details>
+    <details id="privacy"><summary data-z="有哪些使用统计？">What gets measured?</summary><p data-z="匿名统计默认关闭。官网和应用分别征求同意。选择开启后，PostHog 收到网站访问、示例和 Mac 下载点击，或应用使用次数、活跃分钟、功能类别和生成状态。不会附带账号、文件内容、自定义指令、仓库地址或固定设备编号。服务商能看到连接 IP。关闭后停止发送。">Optional analytics is off by default. Site and app permissions are separate. If enabled, PostHog receives site visits, demo choices and Mac download clicks, or app counts, active minutes, feature types and generation status. No accounts, materials, repository URLs, custom prompts or stable device IDs are included. The service sees the connection IP. Opt out to stop future reporting.</p>
+      <div id="choice"></div></details>
+    </div>
+  </section>
+</main>
+<footer class="frame"><span>Folio</span><button id="privacyLink" data-z="隐私设置">Privacy settings</button><a href="https://tally.so/r/2jLoxg" rel="noreferrer noopener" target="_blank" data-z="给我们提建议">Send feedback</a></footer>
+</body>
+</html>
