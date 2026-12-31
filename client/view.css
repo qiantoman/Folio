@@ -1,20 +1,24 @@
 *{box-sizing:border-box}
 :root{
- --bg:#f8f9f6;--surface:#fff;--text:#212d28;--muted:#68746e;--sub:#808b85;--line:#e2e7e2;--hover:#f1f4ef;--green:#137557;--button:#14694e;--mint:#e4f5eb;--bed:#fafcf9;--dashed:#c5d8cc;--chip:#f3f5f2;--warn:#ad5038;--shadow:0 2px 4px #253c2a04,0 6px 18px #253c2a04;--blue:#556dca;--sky:#eef0fe;--orange:#b87928;--sun:#fff3de;color-scheme:light;
+ --bg:#f7f8f9;--surface:#fff;--text:#20272c;--muted:#525f65;--sub:#606d74;
+ --line:#dce1e5;--control:#7d8b92;--hover:#edf1f3;--bed:#f8fafb;--chip:#eef1f4;--dashed:#8faa9f;
+ --green:#137557;--button:#14694e;--mint:#e4f5eb;--warn:#ad5038;
+ --shadow:0 2px 4px #253c2a04,0 6px 18px #253c2a04;--blue:#465fba;--sky:#eef0fe;--orange:#995c0d;--sun:#fff3de;color-scheme:light;
  font-family:-apple-system,BlinkMacSystemFont,"Inter","Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
  background:var(--bg);color:var(--text);font-size:16px;font-weight:450;-webkit-font-smoothing:antialiased;font-synthesis:none
 }
-:root[data-theme=dark]{color-scheme:dark;--bg:#141a18;--surface:#1e2623;--text:#e3eee7;--muted:#acbab3;--sub:#91a097;--line:#324039;--hover:#2a3430;--green:#86dcba;--button:#16694d;--mint:#223f35;--bed:#1a231f;--dashed:#385b4c;--chip:#161e1b;--warn:#ffa28c;--shadow:none;--blue:#adbbff;--sky:#333950;--orange:#ecc083;--sun:#433729}
+:root[data-theme=dark]{color-scheme:dark;--bg:#141a18;--surface:#1e2623;--text:#e3eee7;--muted:#acbab3;--sub:#91a097;--line:#324039;--control:var(--line);--hover:#2a3430;--green:#86dcba;--button:#16694d;--mint:#223f35;--bed:#1a231f;--dashed:#385b4c;--chip:#161e1b;--warn:#ffa28c;--shadow:none;--blue:#adbbff;--sky:#333950;--orange:#ecc083;--sun:#433729}
 body,p,h1,h2,h3{margin:0}
 body{min-height:100vh}
 button,input,select,textarea{color:inherit;font:inherit;outline:none}
 button,select{cursor:pointer}
-button{border:0;padding:0;background:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:500;transition:background .16s,color .16s,border-color .16s,box-shadow .16s,transform .16s}
+/* Theme colors must switch together, including labels nested inside buttons. */
+button{border:0;padding:0;background:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;font-weight:500;transition:box-shadow .16s,transform .16s}
 button:disabled{opacity:.45;cursor:default}
 button:active:not(:disabled){transform:translateY(1px)}
-button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid #69bf9d88;outline-offset:3px}
-input,select,textarea{background:var(--surface);border:1px solid var(--line);border-radius:10px}
-input::placeholder,textarea::placeholder{color:var(--sub)}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible,summary:focus-visible{outline:2px solid var(--green);outline-offset:3px}
+input,select,textarea{background:var(--surface);border:1px solid var(--control);border-radius:10px}
+input::placeholder,textarea::placeholder{color:var(--sub);opacity:1}
 input[type=checkbox]{accent-color:var(--button);width:16px;height:16px}
 svg{flex-shrink:0;vertical-align:middle}
 [hidden]{display:none!important}
@@ -31,8 +35,8 @@ nav button.active:after{content:"";background:var(--green);position:absolute;lef
 #model{font-size:13px;border:1px solid var(--line);background:var(--surface);min-height:36px;border-radius:22px;padding:0 13px;gap:9px}
 #model span:not(.light){max-width:148px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #model .ic,.target .ic{width:14px;height:14px}
-.light{display:inline-block;height:7px;width:7px;background:#a5ada8;border-radius:50%;flex-shrink:0}
-.light.on{background:#20a775;box-shadow:0 0 0 3px var(--mint)}
+.light{display:inline-block;height:7px;width:7px;background:var(--sub);border-radius:50%;flex-shrink:0}
+.light.on{background:var(--green);box-shadow:0 0 0 3px var(--mint)}
 .iconbtn{width:34px;height:34px;flex-shrink:0;border-radius:9px;color:var(--muted)}
 #theme .ic{width:19px;height:19px}
 .iconbtn:hover,#model:hover,.secondary:hover,.tab:not(.active):hover,.historyItem .act:hover{background:var(--hover);color:var(--text)}
@@ -155,7 +159,7 @@ dialog .more label{margin:0;font-weight:400}
 .searchBar{position:relative;display:flex;align-items:center;margin:26px 0 22px}
 .searchBar>.ic{position:absolute;left:15px;color:var(--sub)}
 .searchBar input{padding:13px 44px}
-.historyItem{display:flex;align-items:center;gap:6px;border-radius:14px;padding:12px 17px;margin:10px 0;transition:all .15s}
+.historyItem{display:flex;align-items:center;gap:6px;border-radius:14px;padding:12px 17px;margin:10px 0;transition:box-shadow .15s,transform .15s}
 .historyItem>.row{flex:1;min-width:0;padding:5px 0;gap:14px;justify-content:flex-start;text-align:left}
 .historyItem .badge{width:40px;height:40px;border-radius:11px}
 .historyItem .badge .ic{width:21px;height:21px}

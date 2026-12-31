@@ -1,6 +1,6 @@
 .folio-code{
   --fc-width:46px;--fc-key:#8048a3;--fc-str:#126b54;--fc-val:#a55329;
-  --fc-fn:#355aab;--fc-type:#236f81;--fc-note:#6c7974;
+  --fc-fn:#355aab;--fc-type:#236f81;--fc-note:var(--sub);
   flex:1;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;
   background:var(--surface);color:var(--text);outline-offset:-3px;
   font:13px/23px ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;
